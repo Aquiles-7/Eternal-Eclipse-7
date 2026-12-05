@@ -32,11 +32,14 @@ El diseño completo y las tareas pendientes están en `docs/SPEC.md`. Leelo ante
 
 ## Acceso y seguridad
 
+La auditoría, los hallazgos abiertos y la lista de revisión en las consolas están en `docs/SECURITY.md`.
+
 - El contenido no va en el código ni en el bundle. Vive en Firestore, documento `content/series`, campo `data` (texto con el JSON). La app lo lee después del login, lo valida y lo guarda solo en memoria; al cerrar sesión lo borra.
 - `src/app/firebase/firebase-backend.ts` es el único archivo que usa el SDK de Firebase y se carga de forma diferida. Los tests usan dobles (`src/app/testing/fakes.ts`) y nunca llaman a Firebase.
 - `src/app/firebase/firebase.config.ts` tiene el `firebaseConfig` de la app web (identifica el proyecto, no es secreto). Nunca escribir contraseñas, tokens ni claves de servicio en el código.
 - Login solo con correo y contraseña en `/login`, sin registro. Las cuentas se crean en la consola de Firebase, con "Enable create (sign-up)" desactivado en Authentication > Settings > User actions. Todas las demás rutas pasan por `authGuard`.
 - `firestore.rules`: `content/series` se puede leer solo con sesión iniciada y si existe `allowedUsers/{uid}`; nadie escribe desde el cliente y todo lo demás está denegado. No aflojar estas reglas.
+- `firebase.json` envía una CSP estricta y otras cabeceras de seguridad; `src/app/security/hosting-config.spec.ts` las verifica. Un dominio nuevo (scripts, iframes, APIs) requiere ampliar la CSP a propósito. No agregar scripts inline ni `'unsafe-eval'`.
 - `src/app/data/series.example.json` es un ejemplo ficticio para tests y documentación. La app no lo importa. No volver a poner contenido real en el repositorio.
 
 ## Reglas del dominio

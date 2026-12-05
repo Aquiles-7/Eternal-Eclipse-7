@@ -238,6 +238,8 @@ Nunito (Google Fonts), en todo el sitio: títulos en peso 800, texto en 400 y 60
 - `firebase.json`: `firestore.rules` = `firestore.rules`; en Hosting, `public` = `dist/cursedEpisodes/browser` y rewrite de `**` a `/index.html`.
 - El ID del proyecto de Firebase y el `firebaseConfig` los indica el usuario. No desplegar sin pedir confirmación.
 - Sin contraseñas, tokens ni claves de servicio en el código.
+- Cabeceras de seguridad en todas las rutas, incluida una CSP que solo permite el propio sitio, Firebase Authentication, Firestore, Drive (iframe) y Google Fonts. El build de producción no incrusta CSS crítico, porque eso agrega un script inline. Detalle y hallazgos en `docs/SECURITY.md`.
+- Los workflows fijan las acciones por SHA y declaran permisos mínimos.
 
 ## Tareas
 
