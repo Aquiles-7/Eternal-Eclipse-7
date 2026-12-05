@@ -5,6 +5,7 @@ import {
   IMAGE_PATH_PATTERN,
   SERIES_ID_PATTERN,
   findRepeatedNumbers,
+  legacySeriesId,
   parseSeriesContent,
   validateSeriesData,
 } from './series-content';
@@ -84,14 +85,18 @@ describe('validateSeriesData', () => {
 
   it('requires the list of series and nothing else', () => {
     expect(problems({ extra: 1 })).toEqual(['root: missing "series"', 'root: unexpected "extra"']);
-    expect(problems({ series: {} })).toEqual(['series: not a list']);
+    expect(problems({ series: 3 })).toEqual(['series: not a list']);
     expect(problems({ series: [] })).toEqual(['series: empty list']);
   });
 
-  it('explains the old single-series format', () => {
-    const old = { series: { title: 'Serie', subtitle: '', synopsis: '', image: '' }, seasons: [] };
-    expect(problems(old)).toEqual([
-      'root: old single-series format; "series" must be a list of series, each with its "id" and "seasons"',
+  it('accepts an optional "backdrop" per series and checks it', () => {
+    expect(problems(makeContent([{ backdrop: 'images/series/fondo.webp' }]))).toEqual([]);
+    expect(problems(makeContent([{ backdrop: '' }]))).toEqual([]);
+    expect(problems({ series: [{ ...makeSeries(), backdrop: '/a.webp' }] })).toEqual([
+      'series "serie": invalid "backdrop"',
+    ]);
+    expect(problems({ series: [{ ...makeSeries(), backdrop: 1 }] })).toEqual([
+      'series "serie": "backdrop" is not text',
     ]);
   });
 
@@ -178,6 +183,50 @@ describe('validateSeriesData', () => {
         ]),
       ),
     ).toEqual([]);
+  });
+});
+
+describe('old single-series format', () => {
+  const series = { title: 'Mi Serie Ñandú', subtitle: '', synopsis: 'Sinopsis', image: '' };
+  const seasons = [{ number: 1, title: '', image: '', episodes: [{ ...episode, number: 2 }] }];
+
+  it('is still accepted and becomes a list with one series', () => {
+    expect(parseSeriesContent(JSON.stringify({ series, seasons }))).toEqual({
+      series: [{ id: 'mi-serie-nandu', ...series, seasons }],
+    });
+  });
+
+  it('keeps an explicit id, a root title and a backdrop', () => {
+    const old = { title: 'Sitio', series: { ...series, id: 'propia', backdrop: '' }, seasons };
+    expect(parseSeriesContent(JSON.stringify(old))).toEqual({
+      title: 'Sitio',
+      series: [{ ...series, id: 'propia', backdrop: '', seasons }],
+    });
+  });
+
+  it('is validated like the current format', () => {
+    expect(
+      problems({ series: { ...series, title: '' }, seasons: [{ ...season, number: 0 }] }),
+    ).toEqual([
+      'series "serie": empty "title"',
+      'series "serie", seasons[0]: "number" is not a positive integer',
+    ]);
+    expect(problems({ series, extra: 1 })).toEqual([
+      'root: missing "seasons"',
+      'root: unexpected "extra"',
+    ]);
+  });
+});
+
+describe('legacySeriesId', () => {
+  it.each([
+    ['Mi Serie', 'mi-serie'],
+    ['  Ñandú: el regreso!  ', 'nandu-el-regreso'],
+    ['Serie 2', 'serie-2'],
+    ['¿?', 'serie'],
+    [undefined, 'serie'],
+  ])('turns %j into %j', (title, id) => {
+    expect(legacySeriesId(title)).toBe(id);
   });
 });
 

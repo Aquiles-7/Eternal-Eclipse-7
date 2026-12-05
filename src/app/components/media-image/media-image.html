@@ -12,11 +12,9 @@
     data-fallback
     class="flex size-full items-center justify-center"
     [style.background-image]="
-      'linear-gradient(150deg, hsl(' +
+      'radial-gradient(120% 90% at 80% 10%, hsl(' +
       hue() +
-      ' 70% 32%), hsl(' +
-      (hue() + 40) +
-      ' 60% 16%) 70%, #0b1220)'
+      ' 45% 26% / 0.9), transparent 60%), linear-gradient(160deg, #1d2130, #0f1118 75%)'
     "
     [attr.role]="alt() ? 'img' : null"
     [attr.aria-label]="alt() || null"
@@ -24,7 +22,7 @@
     @if (number() !== undefined) {
       <span
         aria-hidden="true"
-        class="text-[45cqmin] leading-none font-extrabold text-white/25 tabular-nums"
+        class="font-display text-[45cqmin] leading-none font-bold text-white/15 tabular-nums"
         >{{ number() }}</span
       >
     }

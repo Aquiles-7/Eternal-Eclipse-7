@@ -4,14 +4,20 @@ import { Episode } from '../../models/series.model';
 import { episodeLink } from '../../services/display';
 import { MediaImage } from '../media-image/media-image';
 
+/** 16:9 episode thumbnail labelled `EP n`; shows a play icon on hover or focus. */
 @Component({
-  selector: 'app-episode-card',
+  selector: 'app-episode-thumb',
   imports: [RouterLink, MediaImage],
-  templateUrl: './episode-card.html',
-  host: { class: 'block h-full' },
+  templateUrl: './episode-thumb.html',
+  host: { class: 'block' },
 })
-export class EpisodeCard {
+export class EpisodeThumb {
   readonly episode = input.required<Episode>();
 
   protected readonly link = computed(() => episodeLink(this.episode()));
+
+  protected readonly label = computed(() => {
+    const { name, title } = this.episode();
+    return title ? `${name}: ${title}` : name;
+  });
 }

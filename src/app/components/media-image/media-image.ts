@@ -24,6 +24,6 @@ export class MediaImage {
 
   protected readonly showImage = computed(() => this.src().trim() !== '' && !this.failed());
 
-  /** Slightly different hue per number, within the blue–violet range. */
-  protected readonly hue = computed(() => 200 + (((this.number() ?? 0) * 37) % 70));
+  /** Slightly different hue per number: navy, violet and a touch of red. */
+  protected readonly hue = computed(() => 220 + (((this.number() ?? 0) * 37) % 140));
 }

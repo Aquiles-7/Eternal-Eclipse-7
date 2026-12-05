@@ -23,7 +23,10 @@ export interface SeriesEntry {
   title: string;
   subtitle: string;
   synopsis: string;
+  /** Card image (16:9). */
   image: string;
+  /** Optional large background for the home hero and the series page. */
+  backdrop?: string;
   seasons: SeasonEntry[];
 }
 
@@ -64,6 +67,8 @@ export interface Series {
   subtitle: string;
   synopsis: string;
   image: string;
+  /** Empty when the content has none. */
+  backdrop: string;
   seasons: Season[];
   /** Lowest season, then lowest episode number. */
   firstEpisode: Episode;

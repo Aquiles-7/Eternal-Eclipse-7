@@ -1,5 +1,5 @@
 import { inject } from '@angular/core';
-import { ActivatedRouteSnapshot, ResolveFn, Routes } from '@angular/router';
+import { ActivatedRouteSnapshot, ResolveFn, Routes, UrlMatcher, UrlSegment } from '@angular/router';
 import { LOGIN_PATH, authGuard, guestGuard } from './auth.guards';
 import { SeriesService } from './services/series.service';
 
@@ -21,15 +21,35 @@ function notFound(series: SeriesService): string {
 
 const homeTitle = withContent((series) => series.siteTitle());
 
-const seriesTitle = withContent(
-  (series, route) => series.getSeries(route.paramMap.get('seriesId'))?.title ?? notFound(series),
-);
-
-const seasonTitle = withContent((series, route) => {
+/** Series page: `<series>`; with a season in the URL, `<season> · <series>`. */
+const seriesTitle = withContent((series, route) => {
   const show = series.getSeries(route.paramMap.get('seriesId'));
-  const season = series.seasonFromParams(show?.id, route.paramMap.get('seasonNumber'));
-  return show && season ? `${season.title} · ${show.title}` : notFound(series);
+  const seasonParam = route.paramMap.get('seasonNumber');
+  if (!show || seasonParam === null) {
+    return show?.title ?? notFound(series);
+  }
+  const season = series.seasonFromParams(show.id, seasonParam);
+  return season ? `${season.title} · ${show.title}` : notFound(series);
 });
+
+/**
+ * Matches `series/:seriesId` and `series/:seriesId/seasons/:seasonNumber` with a single route,
+ * so switching seasons reuses the page (and its backdrop) instead of creating it again.
+ */
+export const seriesPageMatcher: UrlMatcher = (segments) => {
+  const [series, seriesId, seasons, seasonNumber] = segments;
+  if (series?.path !== 'series' || !seriesId) {
+    return null;
+  }
+  if (segments.length === 2) {
+    return { consumed: segments, posParams: { seriesId } };
+  }
+  if (segments.length === 4 && seasons.path === 'seasons') {
+    const posParams: Record<string, UrlSegment> = { seriesId, seasonNumber };
+    return { consumed: segments, posParams };
+  }
+  return null;
+};
 
 const episodeTitle = withContent(
   (series, route) =>
@@ -65,16 +85,11 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/home/home').then((m) => m.Home),
       },
       {
-        path: 'series/:seriesId',
+        // `series/:seriesId` (newest season) and `series/:seriesId/seasons/:seasonNumber`.
+        matcher: seriesPageMatcher,
         title: seriesTitle,
         runGuardsAndResolvers: 'always',
         loadComponent: () => import('./pages/series/series').then((m) => m.SeriesPage),
-      },
-      {
-        path: 'series/:seriesId/seasons/:seasonNumber',
-        title: seasonTitle,
-        runGuardsAndResolvers: 'always',
-        loadComponent: () => import('./pages/season/season').then((m) => m.SeasonPage),
       },
       {
         path: 'series/:seriesId/seasons/:seasonNumber/episodes/:episodeNumber',

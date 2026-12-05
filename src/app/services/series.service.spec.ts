@@ -64,6 +64,14 @@ describe('buildSeries', () => {
     expect(buildSeries(series).map((s) => s.id)).toEqual(['b', 'a']);
   });
 
+  it('uses an empty backdrop when the content has none', () => {
+    const { series } = makeContent([
+      { id: 'con', backdrop: 'images/series/con.webp', seasons: [{ number: 1, episodes: [1] }] },
+      { id: 'sin', seasons: [{ number: 1, episodes: [1] }] },
+    ]);
+    expect(buildSeries(series).map((s) => s.backdrop)).toEqual(['images/series/con.webp', '']);
+  });
+
   it('finds the first and latest episode of each series', () => {
     const { series } = makeContent([
       {

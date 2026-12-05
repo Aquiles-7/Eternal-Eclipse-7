@@ -1,5 +1,5 @@
 /* Links and labels shared by the screens. */
-import { Episode, Season } from '../models/series.model';
+import { Episode, Season, Series } from '../models/series.model';
 
 /** Router commands for each screen, so every link is built the same way. */
 export function seriesLink(seriesId: string): (string | number)[] {
@@ -27,4 +27,14 @@ export function countLabel(count: number, singular: string, plural: string): str
 export function seriesSummary(seasons: readonly Season[]): string {
   const episodes = seasons.reduce((total, season) => total + season.episodes.length, 0);
   return `${countLabel(seasons.length, 'temporada', 'temporadas')} · ${countLabel(episodes, 'episodio', 'episodios')}`;
+}
+
+/** Large background of a series: its backdrop, else its image (empty: gradient). */
+export function seriesBackdrop(series: Pick<Series, 'backdrop' | 'image'>): string {
+  return series.backdrop || series.image;
+}
+
+/** Card image of a series: its image, else its backdrop (empty: gradient). */
+export function seriesCardImage(series: Pick<Series, 'backdrop' | 'image'>): string {
+  return series.image || series.backdrop;
 }

@@ -9,8 +9,12 @@ export const IMAGE_PATH_PATTERN = /^$|^https:\/\/\S+$|^(?![/\\])(?![a-z][a-z0-9+
 export const SERIES_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 const ROOT_FIELDS = ['series'];
+const LEGACY_ROOT_FIELDS = ['series', 'seasons'];
 const OPTIONAL_ROOT_FIELDS = ['title'];
 const SERIES_FIELDS = ['id', 'image', 'seasons', 'subtitle', 'synopsis', 'title'];
+const OPTIONAL_SERIES_FIELDS = ['backdrop'];
+/** Id given to the series of old content when its title yields no usable id. */
+const LEGACY_SERIES_ID = 'serie';
 const SEASON_FIELDS = ['episodes', 'image', 'number', 'title'];
 const EPISODE_FIELDS = ['driveLink', 'image', 'number', 'title'];
 
@@ -22,6 +26,7 @@ export function episodeCode(seasonNumber: number, episodeNumber: number): string
 
 /**
  * Parses and validates the content (the JSON stored in `content/series`, field `data`).
+ * Content in the old single-series format is accepted and converted to the current one.
  * Throws a `ContentError` with reason `invalid` listing every problem found.
  */
 export function parseSeriesContent(raw: unknown): SeriesData {
@@ -40,17 +45,54 @@ export function parseSeriesContent(raw: unknown): SeriesData {
   if (problems.length > 0) {
     throw invalid(problems);
   }
-  return value as SeriesData;
+  return (
+    isLegacyContent(value) ? fromLegacyContent(value as Record<string, unknown>) : value
+  ) as SeriesData;
 }
 
-/** Every problem in the content; empty when it is valid. */
+/**
+ * Old single-series format: `{ "series": { ... }, "seasons": [ ... ] }`, with `series` as an
+ * object instead of a list.
+ */
+function isLegacyContent(value: unknown): boolean {
+  return isObject(value) && isObject(value['series']);
+}
+
+/**
+ * Wraps old content as a list with one series; its id comes from the title (`mi-serie`) unless
+ * it has one. A missing `seasons` becomes empty: the root check already reports it.
+ */
+function fromLegacyContent(value: Record<string, unknown>): Record<string, unknown> {
+  const { series, seasons = [], ...root } = value;
+  const entry = series as Record<string, unknown>;
+  return { ...root, series: [{ id: legacySeriesId(entry['title']), ...entry, seasons }] };
+}
+
+/** `Mi Serie Ñandú` → `mi-serie-nandu`; `serie` when nothing usable is left. */
+export function legacySeriesId(title: unknown): string {
+  const id =
+    typeof title === 'string'
+      ? title
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+      : '';
+  return id || LEGACY_SERIES_ID;
+}
+
+/** Every problem in the content (current or old format); empty when it is valid. */
 export function validateSeriesData(value: unknown): string[] {
   if (!isObject(value)) {
     return ['root: not an object'];
   }
-  if (isObject(value['series']) && 'seasons' in value) {
+  if (isLegacyContent(value)) {
     return [
-      'root: old single-series format; "series" must be a list of series, each with its "id" and "seasons"',
+      ...checkFields('root', value, LEGACY_ROOT_FIELDS, OPTIONAL_ROOT_FIELDS),
+      ...validateSeriesData(fromLegacyContent(value)).filter(
+        (problem) => !problem.startsWith('root:'),
+      ),
     ];
   }
   const problems = [
@@ -85,9 +127,10 @@ function checkSeries(series: unknown, index: number): string[] {
   const validId = typeof id === 'string' && SERIES_ID_PATTERN.test(id);
   const label = validId ? seriesLabel(id) : `series[${index}]`;
   const problems = [
-    ...checkFields(label, series, SERIES_FIELDS),
-    ...checkStrings(label, series, ['id', 'title', 'subtitle', 'synopsis', 'image']),
+    ...checkFields(label, series, SERIES_FIELDS, OPTIONAL_SERIES_FIELDS),
+    ...checkStrings(label, series, ['id', 'title', 'subtitle', 'synopsis', 'image', 'backdrop']),
     ...checkImage(label, series['image']),
+    ...checkImage(label, series['backdrop'], 'backdrop'),
   ];
   if (typeof id === 'string' && !validId) {
     problems.push(`${label}: invalid "id"`);
@@ -184,9 +227,9 @@ function checkStrings(label: string, value: Record<string, unknown>, fields: str
     .map((field) => `${label}: "${field}" is not text`);
 }
 
-function checkImage(label: string, image: unknown): string[] {
+function checkImage(label: string, image: unknown, field = 'image'): string[] {
   return typeof image === 'string' && !IMAGE_PATH_PATTERN.test(image)
-    ? [`${label}: invalid "image"`]
+    ? [`${label}: invalid "${field}"`]
     : [];
 }
 

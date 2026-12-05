@@ -1,36 +1,76 @@
-<header class="mx-auto flex max-w-7xl items-center gap-4 px-4 pt-4 sm:px-6">
+<!-- Top bar on mobile, slim fixed sidebar from lg up. -->
+<header
+  class="sticky top-0 z-40 flex items-center gap-x-5 border-b border-line bg-night/95 px-4 py-3 lg:fixed lg:inset-y-0 lg:left-0 lg:w-52 lg:flex-col lg:items-stretch lg:border-r lg:border-b-0 lg:bg-deep/95 lg:px-0 lg:py-8"
+>
   @if (siteTitle()) {
     <a
       routerLink="/"
-      class="focus-ring min-w-0 truncate rounded-md font-display text-xl font-bold tracking-[0.2em] text-white uppercase transition-colors hover:text-accent sm:text-2xl"
+      class="focus-ring min-w-0 truncate rounded font-display text-lg leading-tight font-bold tracking-[0.18em] text-white uppercase lg:mx-6 lg:text-xl lg:break-words lg:whitespace-normal"
     >
       {{ siteTitle() }}
     </a>
   }
+
+  <nav aria-label="Principal" class="lg:mt-12">
+    <a
+      routerLink="/"
+      ariaCurrentWhenActive="page"
+      [routerLinkActiveOptions]="homeActiveOptions"
+      routerLinkActive
+      class="focus-ring relative flex items-center gap-3 rounded py-1.5 text-sm font-bold text-muted transition-colors before:absolute before:inset-x-0 before:-bottom-3 before:h-0.5 before:rounded-full before:bg-accent before:opacity-0 hover:text-white aria-[current=page]:text-white aria-[current=page]:before:opacity-100 lg:px-6 lg:py-2.5 lg:text-base lg:before:inset-x-auto lg:before:inset-y-0 lg:before:left-0 lg:before:h-auto lg:before:w-1 lg:before:rounded-none lg:before:rounded-r-full"
+    >
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        class="hidden size-5 lg:block"
+        fill="currentColor"
+      >
+        <path
+          d="M11.3 3.3a1 1 0 0 1 1.4 0l8 7.5A1 1 0 0 1 20 12.5h-1V20a1 1 0 0 1-1 1h-4v-6h-4v6H6a1 1 0 0 1-1-1v-7.5H4a1 1 0 0 1-.7-1.7l8-7.5Z"
+        />
+      </svg>
+      Inicio
+    </a>
+  </nav>
+
   <button
     type="button"
-    class="btn btn-secondary ms-auto min-h-9 shrink-0 px-4 py-2 text-sm"
+    class="focus-ring ms-auto shrink-0 rounded py-1.5 text-sm font-bold text-muted transition-colors hover:text-white disabled:opacity-50 lg:ms-0 lg:mt-auto lg:flex lg:items-center lg:gap-3 lg:px-6 lg:text-left"
     [disabled]="signingOut()"
     (click)="logout()"
   >
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      class="hidden size-5 lg:block"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    >
+      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
+    </svg>
     Cerrar sesión
   </button>
 </header>
 
-@switch (status()) {
-  @case ('ready') {
-    <router-outlet />
+<div class="lg:pl-52">
+  @switch (status()) {
+    @case ('ready') {
+      <router-outlet />
+    }
+    @case ('error') {
+      <main class="flex min-h-[70svh] items-center justify-center px-4">
+        <div
+          role="alert"
+          class="panel flex max-w-md flex-col items-center rounded-2xl px-8 py-12 text-center sm:px-14"
+        >
+          <h1 class="text-2xl font-extrabold text-white">No se pudo cargar el contenido</h1>
+          <p class="mt-2 text-muted">{{ error() }}</p>
+          <button type="button" class="btn btn-primary mt-8" (click)="retry()">Reintentar</button>
+        </div>
+      </main>
+    }
   }
-  @case ('error') {
-    <main class="flex min-h-[70svh] items-center justify-center px-4">
-      <div
-        role="alert"
-        class="glass flex max-w-md flex-col items-center rounded-3xl px-8 py-12 text-center sm:px-14"
-      >
-        <h1 class="text-2xl font-extrabold text-white">No se pudo cargar el contenido</h1>
-        <p class="mt-2 text-muted">{{ error() }}</p>
-        <button type="button" class="btn btn-primary mt-8" (click)="retry()">Reintentar</button>
-      </div>
-    </main>
-  }
-}
+</div>

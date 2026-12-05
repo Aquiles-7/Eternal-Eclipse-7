@@ -98,7 +98,10 @@ export function buildSeries(entries: readonly SeriesEntry[]): Series[] {
       return [];
     }
     const { id, title, subtitle, synopsis, image } = entry;
-    return [{ id, title, subtitle, synopsis, image, seasons, firstEpisode, latestEpisode }];
+    const backdrop = entry.backdrop ?? '';
+    return [
+      { id, title, subtitle, synopsis, image, backdrop, seasons, firstEpisode, latestEpisode },
+    ];
   });
 }
 

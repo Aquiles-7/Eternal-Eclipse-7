@@ -6,7 +6,8 @@
       "title": "Serie de Ejemplo",
       "subtitle": "Web serie animada",
       "synopsis": "Contenido ficticio de ejemplo. El contenido real se guarda en Firestore (content/series, campo \"data\").",
-      "image": "",
+      "image": "images/series/serie-de-ejemplo.webp",
+      "backdrop": "images/series/serie-de-ejemplo-fondo.webp",
       "seasons": [
         {
           "number": 1,
