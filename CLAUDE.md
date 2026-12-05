@@ -44,9 +44,10 @@ La auditoría, los hallazgos abiertos y la lista de revisión en las consolas es
 
 ## Reglas del dominio
 
-- El contenido tiene un `title` opcional en la raíz y una lista `series`; cada serie tiene su `id` y sus `seasons`, y cada temporada sus `episodes` (ver `docs/SPEC.md`).
+- El contenido tiene un `title` opcional en la raíz y una lista `series`; cada serie tiene su `id`, un `backdrop` opcional y sus `seasons`, y cada temporada sus `episodes` (ver `docs/SPEC.md`).
+- El formato viejo de una sola serie (`{ "series": { ... }, "seasons": [ ... ] }`) se sigue aceptando y se convierte al nuevo; no quitar esa compatibilidad mientras el contenido de Firestore no se haya migrado.
 - El nombre del sitio (logo y pestaña del inicio) es el `title` de la raíz o, si falta, el de la primera serie. El nombre de cada serie se define solo en su `title`. No escribirlos en `index.html` ni en componentes.
-- Cada serie se identifica por su `id` (minúsculas, números y guiones: `mi-serie`), que va en la URL (`/series/mi-serie`). Los `id` no se repiten.
+- Cada serie se identifica por su `id` (minúsculas, números y guiones: `mi-serie`), que va en la URL (`/series/mi-serie`). Los `id` no se repiten. En el formato viejo, el `id` sale del título.
 - Cada episodio se identifica por su serie, el `number` de su temporada y su propio `number`. El código (`S02E16`) y el nombre visible (`<título de la serie> - S02E16`) se arman a partir de esos datos; no se guardan en el contenido.
 - Dentro de una serie, los números de temporada no se repiten, ni los de episodio dentro de una temporada. Una temporada sin episodios no se muestra, ni una serie sin episodios.
 - "Ver primer episodio" lleva al primer episodio de la serie (menor temporada y menor número).
@@ -65,9 +66,9 @@ Para quitar el acceso, borrar ese documento (y, si hace falta, deshabilitar el u
 
 1. Subir el video a Drive y compartirlo como "Cualquier persona con el enlace", con rol Lector.
 2. Copiar el valor actual del campo `data` de `content/series` en la consola de Firestore a un editor.
-3. Buscar la serie en `series` (por su `id`) y agregar el episodio en `episodes` de su temporada, con su `number` (`16`). `title`, `driveLink` e `image` pueden quedar vacíos. Si la temporada no existe, agregarla en `seasons` de la serie con su `number`, `title` e `image` (estos dos pueden quedar vacíos) y `episodes`. Si la serie no existe, agregarla en `series` con `id`, `title`, `subtitle`, `synopsis`, `image` (estos tres pueden quedar vacíos) y `seasons`.
+3. Buscar la serie en `series` (por su `id`) y agregar el episodio en `episodes` de su temporada, con su `number` (`16`). `title`, `driveLink` e `image` pueden quedar vacíos. Si la temporada no existe, agregarla en `seasons` de la serie con su `number`, `title` e `image` (estos dos pueden quedar vacíos) y `episodes`. Si la serie no existe, agregarla en `series` con `id`, `title`, `subtitle`, `synopsis`, `image` (estos tres pueden quedar vacíos), `backdrop` (opcional) y `seasons`.
 4. Pegar en `driveLink` el enlace completo: `https://drive.google.com/file/d/<ID>/view`.
 5. Opcional: guardar la imagen en `public/images/episodes/s02e16.webp` y poner `"image": "images/episodes/s02e16.webp"`. Las imágenes de temporada van en `public/images/seasons/`. Si se agregó una imagen, hay que volver a compilar y desplegar.
 6. Verificar que el JSON sea válido y pegarlo de nuevo en `data`. Si el contenido no es válido, la página muestra "El contenido tiene un formato inválido." y el detalle sale en la consola del navegador.
 
-Una temporada o una serie nueva aparece sola en cuanto tiene su primer episodio. Las imágenes de series pueden ir en `public/images/series/`.
+Una temporada o una serie nueva aparece sola en cuanto tiene su primer episodio. Las imágenes de series (`image`, tarjeta 16:9, y `backdrop`, fondo grande) pueden ir en `public/images/series/`.
