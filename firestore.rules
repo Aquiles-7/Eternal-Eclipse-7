@@ -1,17 +1,121 @@
 rules_version = '2';
 
+// Tested with the emulator: `npm run test:rules` (tests/rules/firestore.rules.spec.ts).
+// The limits below match DOC_LIMITS in src/app/services/series-content.ts; keep them in sync.
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Series content (field "data" holds the JSON). Read only by signed-in users listed in
-    // allowedUsers/{uid}. Nobody writes from the client: edit it in the Firebase console.
+
+    // ---- Who ----------------------------------------------------------------------------------
+
+    function userPath() {
+      return /databases/$(database)/documents/allowedUsers/$(request.auth.uid);
+    }
+
+    // Signed in and listed in allowedUsers/{uid} (the document may have no fields).
+    function isAllowed() {
+      return request.auth != null && exists(userPath());
+    }
+
+    // Allowed and with `admin` set to the boolean true (a missing field or the text "true" is not).
+    function isAdmin() {
+      return isAllowed() && get(userPath()).data.get('admin', false) == true;
+    }
+
+    // ---- Field checks -------------------------------------------------------------------------
+
+    function isText(value, max) {
+      return value is string && value.size() <= max;
+    }
+
+    // Empty, `images/...` or an `https://` URL (same as DOC_IMAGE_PATTERN in the app).
+    function isImage(value) {
+      return isText(value, 500)
+        && (value == '' || value.matches('images/[^\\s]+') || value.matches('https://[^\\s]+'));
+    }
+
+    function isCount(value) {
+      return value is int && value >= 0 && value <= 100000;
+    }
+
+    // ---- Documents ----------------------------------------------------------------------------
+
+    function isValidCatalog(data) {
+      return data.keys().hasAll(['title', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'updatedAt'])
+        && isText(data.title, 200)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSeries(seriesId, data) {
+      return seriesId.size() <= 64
+        && seriesId.matches('[a-z0-9]+(-[a-z0-9]+)*')
+        && data.keys().hasAll(['title', 'subtitle', 'synopsis', 'image', 'backdrop',
+                               'seasonCount', 'episodeCount', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'subtitle', 'synopsis', 'image', 'backdrop',
+                                'seasonCount', 'episodeCount', 'updatedAt'])
+        && isText(data.title, 200) && data.title.trim().size() > 0
+        && isText(data.subtitle, 200)
+        && isText(data.synopsis, 2000)
+        && isImage(data.image)
+        && isImage(data.backdrop)
+        && isCount(data.seasonCount)
+        && isCount(data.episodeCount)
+        && data.updatedAt == request.time;
+    }
+
+    // The rules cannot check each episode: the app validates them when saving and when reading.
+    function isValidSeason(seriesId, seasonId, data) {
+      return seasonId.matches('[1-9][0-9]{0,3}')
+        && data.keys().hasAll(['number', 'title', 'image', 'episodes', 'updatedAt'])
+        && data.keys().hasOnly(['number', 'title', 'image', 'episodes', 'updatedAt'])
+        && data.number is int && data.number == int(seasonId)
+        && isText(data.title, 200)
+        && isImage(data.image)
+        && data.episodes is list && data.episodes.size() <= 500
+        && data.updatedAt == request.time
+        // No orphan seasons: the series exists once this write (or batch) is applied.
+        && existsAfter(/databases/$(database)/documents/series/$(seriesId));
+    }
+
+    // ---- Paths --------------------------------------------------------------------------------
+
+    // Access list, managed only from the Firebase console. A user may read only their own
+    // document (to know whether they are an admin); nobody lists or writes it from the client.
+    match /allowedUsers/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    // Site title.
+    match /settings/catalog {
+      allow read: if isAllowed();
+      allow create, update: if isAdmin() && isValidCatalog(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // One document per series; the id is in the URL and cannot change (it is the document id).
+    match /series/{seriesId} {
+      allow read: if isAllowed();
+      allow create, update: if isAdmin() && isValidSeries(seriesId, request.resource.data);
+      allow delete: if isAdmin();
+
+      // One document per season; the id is its number as text.
+      match /seasons/{seasonId} {
+        allow read: if isAllowed();
+        allow create, update: if isAdmin()
+          && isValidSeason(seriesId, seasonId, request.resource.data);
+        allow delete: if isAdmin();
+      }
+    }
+
+    // TEMPORARY: the old single document, read while the `series` collection is empty. Nobody
+    // writes it from the client. Remove once the content has been imported.
     match /content/series {
-      allow read: if request.auth != null
-        && exists(/databases/$(database)/documents/allowedUsers/$(request.auth.uid));
+      allow read: if isAllowed();
       allow write: if false;
     }
 
-    // Everything else, allowedUsers included, is denied. Rules without a match deny by default;
-    // this makes it explicit.
+    // Everything else is denied. Rules without a match deny by default; this makes it explicit.
     match /{document=**} {
       allow read, write: if false;
     }
