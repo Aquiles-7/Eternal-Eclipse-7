@@ -9,9 +9,13 @@ src/app/
   models/series.model.ts
   data/series.example.json      # ejemplo ficticio: solo tests y documentación
   firebase/firebase.config.ts   # firebaseConfig de la app web
-  firebase/firebase-backend.ts  # único uso del SDK de Firebase (carga diferida)
+  firebase/firebase-backend.ts  # lecturas y punto de entrada del SDK de Firebase (carga diferida)
+  firebase/firestore-writes.ts  # escrituras del panel (transacciones); solo lo importa firebase-backend.ts
   services/auth.service.ts
   services/series.service.ts
+  services/access.service.ts    # si la cuenta es administradora (allowedUsers/{uid}.admin)
+  services/admin.service.ts     # lecturas, escrituras, importación y exportación del panel
+  services/admin-error.ts       # errores del panel y sus mensajes
   services/series-content.ts    # validación del contenido (y conversión del formato viejo)
   services/content-error.ts
   services/display.ts           # enlaces, textos, imágenes y scroll compartidos por las pantallas
@@ -22,6 +26,7 @@ src/app/
   pages/series/                 # serie y temporada seleccionada
   pages/episode/
   pages/not-found/
+  pages/admin/                  # panel: inicio, serie (nueva o existente) y editor de temporada
   components/series-card/
   components/episode-thumb/
   components/scroll-row/        # fila horizontal con flechas
@@ -88,7 +93,7 @@ Para pasar al formato nuevo (recomendado: el `id` deja de depender del título),
 
 ### Modelo nuevo: documentos separados
 
-Detalle y panel de administración en `docs/ADMIN_SPEC.md`. La app ya lee este modelo; el panel y la importación desde `content/series` llegan en el segundo pull request.
+Detalle y panel de administración en `docs/ADMIN_SPEC.md`. La app lee este modelo y el panel (`/admin`) lo edita; mientras la colección esté vacía, el panel ofrece importar `content/series`.
 
 ```
 settings/catalog                      title, updatedAt
@@ -106,7 +111,7 @@ allowedUsers/{uid}                    enabled, admin
 - `updatedAt` es la hora del servidor (`serverTimestamp()`); el backend la entrega en milisegundos.
 - Imágenes: vacías, `images/...` o `https://` (más estricto que en `content/series`).
 - Límites: títulos y subtítulos 200 caracteres, sinopsis 2000, imágenes y `driveLink` 500, hasta 500 episodios por temporada, números hasta 9999. Son `DOC_LIMITS` en `series-content.ts` y los mismos de `firestore.rules`.
-- `allowedUsers/{uid}`: el acceso depende solo de que exista. `admin` (booleano, `false` si falta) se usará en el panel; `enabled` es informativo.
+- `allowedUsers/{uid}`: el acceso depende solo de que exista. `admin` (booleano, `false` si falta) habilita el panel; `enabled` es informativo.
 - Las series se ordenan por `id`.
 
 Carga:
@@ -173,7 +178,7 @@ export interface Series extends SeriesSummary {
 // Documentos de Firestore (modelo nuevo): CatalogDoc, SeriesDoc, SeasonDoc.
 ```
 
-`SeriesService` es el único que maneja el contenido. Lo pide a `SERIES_SOURCE` (por defecto, `firebase-backend.ts`: `loadCatalog`, `loadSeasons` y `loadLegacy`) después del login, lo valida (`parseCatalog`, `parseSeasons` o `parseSeriesContent`), lo guarda solo en memoria (signals) y lo borra al cerrar sesión o perder la sesión. El contenido de `content/series` se convierte al mismo catálogo (`catalogFromContent`), así que las pantallas no saben de dónde vino. Expone `status` (`idle`, `loading`, `ready`, `error`), `error` (mensaje para el usuario), `siteTitle`, `seriesList` (las series con episodios, en el orden del catálogo), `loadSeasons(id)` (en segundo plano) y `ensureSeasons(id)` (para `seasonsGuard`, que muestra el error). `getSummary` devuelve una serie listada; `getSeries` y las demás búsquedas, solo cuando sus temporadas están cargadas. Arma códigos y nombres a partir de los números, descarta temporadas y series sin episodios, ordena temporadas y episodios numéricamente y busca series, temporadas y episodios.
+`SeriesService` es el único que maneja el contenido. Lo pide a `SERIES_SOURCE` (por defecto, `firebase-backend.ts`: `loadCatalog`, `loadSeasons` y `loadLegacy`) después del login, lo valida (`parseCatalog`, `parseSeasons` o `parseSeriesContent`), lo guarda solo en memoria (signals) y lo borra al cerrar sesión o perder la sesión. El contenido de `content/series` se convierte al mismo catálogo (`catalogFromContent`), así que las pantallas no saben de dónde vino. Expone `status` (`idle`, `loading`, `ready`, `error`), `error` (mensaje para el usuario), `siteTitle`, `seriesList` (las series con episodios, en el orden del catálogo), `loadSeasons(id)` (en segundo plano) y `ensureSeasons(id)` (para `seasonsGuard`, que muestra el error). `getSummary` devuelve una serie listada; `getSeries` y las demás búsquedas, solo cuando sus temporadas están cargadas. Arma códigos y nombres a partir de los números, descarta temporadas y series sin episodios, ordena temporadas y episodios numéricamente y busca series, temporadas y episodios. `invalidate()` (lo llama el panel después de cada escritura) hace que la próxima navegación vuelva a leer el catálogo, sin mostrar "Cargando…" (el contenido anterior sigue en pantalla mientras tanto), y olvida las temporadas leídas.
 
 `parseSeriesContent` (en el código de la app, con tests) valida el contenido antes de usarlo: que `data` sea texto con JSON válido, campos y tipos de cada bloque, `id` de serie válido y sin repetir, números de temporada y de episodio enteros positivos, números de temporada sin repetir dentro de cada serie y de episodio sin repetir dentro de cada temporada (el fallo indica cuál, por ejemplo `series "mi-serie", season 2` o `series "mi-serie", S02E16`), `driveLink` vacío o válido y rutas de imagen (`image`, `backdrop`) vacías, relativas (sin `/` inicial) o `https://`. Convierte el formato viejo al nuevo. Si algo falla, el error lista todos los problemas (en la consola del navegador) y la página muestra un mensaje. Un test verifica que `series.example.json` sea válido.
 
@@ -186,9 +191,12 @@ export interface Series extends SeriesSummary {
 | `/series/:seriesId` | Página de la serie, con la temporada de menor número (la 1, si tiene episodios) seleccionada |
 | `/series/:seriesId/seasons/:seasonNumber` | La misma página, con esa temporada seleccionada |
 | `/series/:seriesId/seasons/:seasonNumber/episodes/:episodeNumber` | Reproductor del episodio, con su nombre, "Volver", "Anterior" y "Siguiente", y la lista de episodios de la serie debajo |
+| `/admin` | Panel: nombre del sitio, lista de series, exportar e importar |
+| `/admin/series/new` | Panel: nueva serie |
+| `/admin/series/:id` | Panel: editar una serie y sus temporadas, borrar la serie |
 | `**` | Página no encontrada (también para series, temporadas o episodios inexistentes), con botón "Volver" |
 
-Todas las rutas salvo `/login` son hijas de `shell` y pasan por `authGuard` y `seasonsGuard` (temporadas de la serie de la URL), que corren en cada navegación. Usar `withComponentInputBinding()` y carga diferida con `loadComponent`. Los enlaces se arman con `services/display.ts`.
+Todas las rutas salvo `/login` son hijas de `shell` y pasan por `authGuard` y `seasonsGuard` (temporadas de la serie de la URL), que corren en cada navegación. Las rutas de `/admin` pasan además por `adminGuard` y se cargan aparte (`loadChildren`); sin `admin == true`, `adminGuard` lleva al inicio. Usan `:id` (no `:seriesId`), así `seasonsGuard` no lee temporadas para ellas. Usar `withComponentInputBinding()` y carga diferida con `loadComponent`. Los enlaces se arman con `services/display.ts`.
 
 La serie y la serie con temporada son **una sola ruta** (`seriesPageMatcher` en `app.routes.ts`): así, cambiar de temporada reutiliza la página y su fondo en lugar de crearla de nuevo.
 
@@ -210,6 +218,7 @@ Se arma en tiempo de ejecución a partir del contenido:
 - Episodio: `<título de la serie> - S02E16`.
 - No encontrada: `Página no encontrada · <nombre del sitio>`.
 - Inicio de sesión: `Iniciar sesión`.
+- Panel: `Administrar`, `Nueva serie · Administrar` y `Editar serie · Administrar`.
 - Si el contenido no se pudo cargar: `No se pudo cargar el contenido`.
 
 `index.html` no contiene el nombre del sitio ni de las series.
@@ -219,6 +228,7 @@ Se arma en tiempo de ejecución a partir del contenido:
 - Firebase Authentication con correo y contraseña. No hay registro en la página: las cuentas se crean en la consola. En Authentication > Settings > User actions, desactivar "Enable create (sign-up)".
 - `authGuard`: espera a conocer la sesión; sin sesión, lleva a `/login?redirect=<ruta>` (sin `redirect` si la ruta es `/`). Con sesión, carga el contenido (una sola vez) y deja pasar aunque falle, para mostrar el error.
 - `guestGuard`: con sesión, `/login` lleva al inicio.
+- `adminGuard`: deja pasar solo si `allowedUsers/{uid}.admin` es el booleano `true` (`AccessService`, que lee el documento propio una vez por sesión, no guarda el resultado si falla y lo borra al cerrar sesión). Las reglas exigen lo mismo para escribir: el guard solo oculta el panel.
 - Después del login se abre `redirect` si es una ruta interna (`/...`, no `//...` ni `/login`); si no, `/`.
 - Mientras se resuelve la sesión o se carga el contenido, `App` muestra "Cargando…".
 - Al cerrar sesión (o si se pierde la sesión) se borra el contenido de memoria y se va a `/login`. Una carga que termina después de cerrar sesión se descarta.
@@ -234,7 +244,7 @@ Se arma en tiempo de ejecución a partir del contenido:
 - `content/series` (temporal, hasta importar): lectura con `isAllowed()`; nadie escribe.
 - Todo lo demás, denegado. Detalle en `docs/SECURITY.md` (S-04).
 - `allowedUsers` y `admin` se editan solo desde la consola de Firebase.
-- Tests con el emulador: `npm run test:rules` (necesita Java y la CLI de Firebase; el proyecto `demo-eternal-eclipse` no toca el real).
+- Tests con el emulador: `npm run test:rules` (necesita Java y la CLI de Firebase; el proyecto `demo-eternal-eclipse` no toca el real). `tests/rules/admin-writes.spec.ts` ejecuta las escrituras reales del panel (`firestore-writes.ts`) contra las reglas.
 
 ## Pantallas
 
@@ -244,11 +254,26 @@ Se arma en tiempo de ejecución a partir del contenido:
 
 ### Contenedor (`shell`)
 
-- Desde `lg`: barra lateral angosta y fija a la izquierda, con el logo arriba (nombre del sitio en Oswald, en mayúsculas, que lleva al inicio), "Inicio" debajo y "Cerrar sesión" abajo de todo.
-- En el celular: barra superior fija con el logo, "Inicio" y "Cerrar sesión".
+- Desde `lg`: barra lateral angosta y fija a la izquierda, con el logo arriba (nombre del sitio en Oswald, en mayúsculas, que lleva al inicio), "Inicio" debajo (y "Administrar", solo para administradores) y "Cerrar sesión" abajo de todo.
+- En el celular: barra superior fija con el logo, "Inicio", "Administrar" (solo administradores) y "Cerrar sesión".
+- "Administrar" marca la página actual igual que "Inicio", en `/admin` y sus subrutas.
 - "Inicio" marca la página actual (`aria-current="page"`) con una barra roja (a la izquierda en la barra lateral, abajo en la barra superior), solo en `/`.
 - El logo no se muestra si el contenido no se cargó.
-- A la derecha (o debajo), la pantalla de la ruta o, si el contenido no se pudo cargar, el error con "Reintentar".
+- A la derecha (o debajo), la pantalla de la ruta o, si el contenido no se pudo cargar, el error con "Reintentar". El panel se muestra aunque el contenido público no se haya podido cargar (para poder corregirlo).
+
+### Panel de administración (`pages/admin/`)
+
+Solo para administradores. Lee siempre del servidor y no usa el contenido en memoria de `SeriesService`; los documentos inválidos se muestran marcados para poder corregirlos.
+
+- Inicio (`/admin`): nombre del sitio (`settings/catalog`, puede quedar vacío), lista de series por `id` con sus cantidades ("Inválida" si el documento no es válido, "No se muestra" si no tiene episodios), "Nueva serie" y "Exportar".
+- Importar: solo con la colección `series` vacía. "Revisar importación" lee `content/series` (formato nuevo o viejo), lo valida con las reglas del modelo nuevo (más estrictas: por ejemplo, imágenes `images/...`) y muestra cuántas series, temporadas y episodios se copiarán, o los problemas. "Confirmar importación" escribe todo en una sola transacción, solo si la colección sigue vacía y si son hasta 500 documentos. `content/series` no se modifica.
+- Exportar: descarga `catalogo-AAAA-MM-DD.json` en el formato de `content/series` (varias series), con todas las series y temporadas; con la colección vacía, exporta `content/series`. Ese archivo se puede pegar en `content/series` o volver a importar.
+- Serie: `id` (solo al crear; no se puede cambiar), `title`, `subtitle`, `synopsis`, `image` y `backdrop`, con vista previa de las imágenes. Debajo, un editor por temporada (número fijo; título, imagen y episodios con número, título, enlace de Drive e imagen) y "Agregar temporada". Cada temporada se guarda por separado.
+- Borrar una serie: borra la serie y todas sus temporadas; pide escribir el `id` para confirmar. Borrar una temporada o quitar un episodio pide confirmación.
+- Todo se valida antes de escribir con las mismas funciones que la lectura (`validateCatalogDoc`, `validateSeriesDoc`, `validateSeasonDoc`), y los campos muestran el error.
+- Cada escritura es una transacción con `updatedAt = serverTimestamp()`. Guardar o borrar una temporada actualiza `seasonCount` y `episodeCount` de la serie en la misma transacción. El `updatedAt` de la serie (y el de `settings/catalog` para el nombre del sitio) funciona como control de cambios: si cambió desde que se abrió la página, no se guarda, se avisa y se recargan los datos.
+- Cambios sin guardar: al salir del panel por el router se pide confirmación, y el navegador avisa al cerrar o recargar la pestaña.
+- Después de cada escritura, `SeriesService.invalidate()`: las páginas públicas muestran los cambios en la próxima navegación.
 
 ### Inicio
 
@@ -369,7 +394,8 @@ Nunito (Google Fonts) para el texto, en 400, 600 y 800. Oswald (Google Fonts, 50
 - [x] Reproductor: "Anterior" y "Siguiente" en el orden de la serie, reproductor del tamaño de la pantalla y lista de episodios con selector de temporadas debajo
 - [x] Temporadas en orden ascendente con la de menor número seleccionada, flechas en el destacado del inicio y tarjetas que se elevan y crecen
 - [x] Modelo nuevo en Firestore (`settings/catalog`, `series`, `seasons`), reglas con tests en el emulador y lectura con respaldo en `content/series` (`docs/ADMIN_SPEC.md`, PR 1)
-- [ ] Panel de administración, importar y exportar (`docs/ADMIN_SPEC.md`, PR 2)
+- [x] Panel de administración, importar y exportar (`docs/ADMIN_SPEC.md`, PR 2)
+- [ ] Importar `content/series` desde el panel en producción (con un respaldo exportado antes)
 - [ ] Quitar `content/series` (reglas, respaldo y formato viejo) cuando el contenido esté importado
 - [ ] Opcional: pasar `content/series` en Firestore al formato de varias series (ver "Formato viejo")
 - [ ] Completar `firebase.config.ts` con el `firebaseConfig` del proyecto
