@@ -11,7 +11,7 @@ Severidades: **Alta**, **Media**, **Baja**, **Info**. Estados: **Corregido** (en
 | S-01 | Contenido de terceros en el historial público | Alta | Abierto (mitigado en parte) |
 | S-02 | Videos de Drive accesibles con el enlace | Alta | Abierto |
 | S-03 | Reglas de Firestore no desplegadas por el workflow | Alta | Verificar |
-| S-04 | Reglas de Firestore | Info | OK |
+| S-04 | Reglas de Firestore (modelo nuevo, con tests en el emulador) | Info | OK |
 | S-05 | Guard, cierre de sesión y datos en memoria | Info | OK |
 | S-06 | La sesión persiste al cerrar el navegador | Baja | Abierto |
 | S-07 | XSS: `bypassSecurityTrustResourceUrl` y URLs de Firestore | Info | OK |
@@ -21,11 +21,12 @@ Severidades: **Alta**, **Media**, **Baja**, **Info**. Estados: **Corregido** (en
 | S-11 | Auth cargaba el soporte de popup/redirect sin usarlo | Baja | Corregido |
 | S-12 | Secretos en archivos e historial | Info | OK |
 | S-13 | `.gitignore` sin patrones de credenciales | Baja | Corregido |
-| S-14 | `npm audit`: 4 altas en `@grpc/grpc-js` | Baja | Aceptado |
+| S-14 | `npm audit`: 5 altas en `@grpc/grpc-js` | Baja | Aceptado |
 | S-15 | Acciones de GitHub sin fijar y permisos implícitos | Media | Corregido |
 | S-16 | Un push a `main` despliega a producción sin revisión | Media | Abierto |
 | S-17 | Permisos de la cuenta de servicio de despliegue | Media | Verificar |
 | S-18 | `actions/checkout@v4` corre sobre Node 20 (deprecado) | Info | Abierto |
+| S-19 | Los administradores escriben el contenido desde el cliente | Media | Aceptado |
 
 ## Hallazgos
 
@@ -47,13 +48,26 @@ El workflow de `main` despliega solo Hosting. `firestore.rules` se despliega a m
 
 Acción: desplegar las reglas y comprobar en la consola que las activas son las de este repositorio.
 
+Las reglas del modelo nuevo (S-04) también se despliegan a mano. El orden no rompe el sitio: con las reglas viejas, la app no puede leer `series`, lo trata como colección vacía y lee `content/series`.
+
 ### S-04. Reglas de Firestore (Info, OK)
 
-- `content/series`: `allow read` solo si `request.auth != null` y existe `allowedUsers/{uid}`.
-- `content/series`: `allow write: if false`.
-- `match /{document=**}`: todo denegado, incluido `allowedUsers` (las reglas pueden usar `exists()` igual).
+`isAllowed()`: sesión iniciada y existe `allowedUsers/{uid}`. `isAdmin()`: además, `admin` es el booleano `true` (si falta, o si es el texto `"true"`, no es administrador).
 
-No se probaron con el emulador: eso requiere una dependencia más (`@firebase/rules-unit-testing`).
+| Ruta | Leer | Escribir |
+|---|---|---|
+| `allowedUsers/{uid}` | solo `get` del propio documento | nadie (ni listar) |
+| `settings/catalog` | `isAllowed()` | `isAdmin()` |
+| `series/{seriesId}` | `isAllowed()` | `isAdmin()` |
+| `series/{seriesId}/seasons/{number}` | `isAllowed()` | `isAdmin()` |
+| `content/series` (temporal) | `isAllowed()` | nadie |
+| resto | nadie | nadie |
+
+Al crear o modificar, las reglas exigen exactamente los campos permitidos (`hasAll` y `hasOnly`), tipos, longitudes máximas (títulos 200, sinopsis 2000, imágenes 500), imágenes vacías, `images/...` o `https://`, contadores enteros de 0 a 100000, `seriesId` con el formato de la URL (máximo 64), id de temporada `"1"` a `"9999"` igual a `number`, a lo sumo 500 episodios, `updatedAt == request.time` y que la serie de una temporada exista (`existsAfter`, así se puede crear en el mismo lote). Los límites son los mismos que `DOC_LIMITS` en `series-content.ts`.
+
+Las reglas no pueden revisar cada elemento de `episodes`: la app los valida al leer (y lo hará al guardar, en el panel). Un administrador podría guardar episodios inválidos con otra herramienta; la app los rechaza al leer y muestra "El contenido tiene un formato inválido.".
+
+Probadas con el emulador (`npm run test:rules`, `tests/rules/firestore.rules.spec.ts`, 86 casos): sin sesión, fuera de `allowedUsers`, sin `admin`, con `admin: "true"`, administrador válido y datos inválidos. Se verificó que los tests fallan si se afloja `isAdmin()`, el `get` de `allowedUsers` o el límite de episodios.
 
 ### S-05. Guard, cierre de sesión y datos en memoria (Info, OK)
 
@@ -116,9 +130,9 @@ No hay contraseñas, tokens, claves privadas ni cuentas de servicio en los archi
 
 Se agregaron `.env`, `.env.*` y patrones de archivos de cuentas de servicio.
 
-### S-14. `npm audit`: 4 altas en `@grpc/grpc-js` (Baja, Aceptado)
+### S-14. `npm audit`: 5 altas en `@grpc/grpc-js` (Baja, Aceptado)
 
-Vienen de `@grpc/grpc-js` 1.9.x, dependencia de `@firebase/firestore` en su versión para Node. El build del navegador no la incluye (verificado en `dist/`), y los avisos afectan a servidores gRPC. `npm audit fix --force` bajaría `firebase` a una versión vieja, así que no se aplicó.
+Vienen de `@grpc/grpc-js` 1.9.x, dependencia de `@firebase/firestore` en su versión para Node. La quinta es la misma, por `@firebase/rules-unit-testing` (solo desarrollo, para los tests de reglas contra el emulador local). El build del navegador no la incluye (verificado en `dist/`), y los avisos afectan a servidores gRPC. `npm audit fix --force` bajaría `firebase` a una versión vieja, así que no se aplicó.
 
 Opciones: esperar a que `firebase` actualice la dependencia, o agregar un `overrides` a una versión corregida (no está probado con el SDK).
 
@@ -145,6 +159,12 @@ Acción: en IAM, dejarle solo lo necesario para desplegar Hosting (Firebase Host
 
 GitHub avisa que Node 20 está deprecado para acciones. Conviene actualizar a una versión mayor de `actions/checkout`, fijada por SHA, en un cambio aparte.
 
+### S-19. Los administradores escriben el contenido desde el cliente (Media, Aceptado)
+
+Con el modelo de `docs/ADMIN_SPEC.md`, un usuario con `admin: true` puede crear, modificar y borrar `settings/catalog`, `series` y sus temporadas desde el navegador. Si se roba la sesión o la contraseña de un administrador, se puede alterar o borrar el catálogo.
+
+Mitigaciones: las reglas validan cada documento (S-04); `admin` solo se cambia desde la consola; nadie escribe `allowedUsers` ni `content/series` desde el cliente; pocos administradores, con contraseñas fuertes; exportar el catálogo antes de cambios grandes. La vista previa de cada pull request usa el mismo Firestore que producción.
+
 ## Revisión manual en las consolas
 
 Firebase Authentication:
@@ -160,7 +180,8 @@ Firebase Authentication:
 Firestore:
 
 - [ ] Reglas activas iguales a `firestore.rules` (S-03).
-- [ ] Solo existen `content/series` y `allowedUsers/*`.
+- [ ] Solo existen `allowedUsers/*`, `content/series` y, cuando se use el modelo nuevo, `settings/catalog` y `series/*` (con sus `seasons`).
+- [ ] `admin` es el booleano `true` solo en las cuentas que deben administrar (no el texto `"true"`, que no sirve).
 
 Google Cloud > APIs y servicios > Credenciales (API key del navegador):
 
