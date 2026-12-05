@@ -1,13 +1,23 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import {
   IsActiveMatchOptions,
+  NavigationEnd,
   Router,
   RouterLink,
   RouterLinkActive,
   RouterOutlet,
 } from '@angular/router';
+import { filter, map } from 'rxjs';
+import { ADMIN_PATH } from '../../auth.guards';
+import { AccessService } from '../../services/access.service';
 import { AuthService } from '../../services/auth.service';
 import { SeriesService } from '../../services/series.service';
+
+/** `/admin` or anything below it. */
+export function isAdminUrl(url: string): boolean {
+  return new RegExp(`^/${ADMIN_PATH}(?:[/?#]|$)`).test(url);
+}
 
 /** Layout of every signed-in screen: sidebar (top bar on mobile), then the content or its error. */
 @Component({
@@ -17,6 +27,7 @@ import { SeriesService } from '../../services/series.service';
 })
 export class Shell {
   private readonly auth = inject(AuthService);
+  private readonly access = inject(AccessService);
   private readonly series = inject(SeriesService);
   private readonly router = inject(Router);
 
@@ -33,6 +44,21 @@ export class Shell {
   /** Logo text; empty (no logo) while there is no content. */
   protected readonly siteTitle = this.series.siteTitle;
   protected readonly signingOut = signal(false);
+
+  /** "Administrar" only for administrators (`admin` is the boolean `true`). */
+  protected readonly isAdmin = computed(() => this.access.isAdmin() === true);
+
+  protected readonly onAdminPage = toSignal(
+    this.router.events.pipe(
+      filter((event) => event instanceof NavigationEnd),
+      map(() => isAdminUrl(this.router.url)),
+    ),
+    { initialValue: isAdminUrl(this.router.url) },
+  );
+
+  constructor() {
+    void this.access.load();
+  }
 
   protected async retry(): Promise<void> {
     if (await this.series.load()) {

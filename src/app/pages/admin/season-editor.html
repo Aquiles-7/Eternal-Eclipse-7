@@ -1,0 +1,207 @@
+@let key = season()?.id ?? 'new';
+<form
+  class="panel flex flex-col gap-4 rounded-2xl p-5 sm:p-6"
+  [attr.aria-labelledby]="'season-' + key + '-title'"
+  [formGroup]="form"
+  (ngSubmit)="save()"
+>
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h3 [id]="'season-' + key + '-title'" class="text-lg font-extrabold text-white">
+      {{ heading() }}
+    </h3>
+    <span class="text-sm text-muted">
+      {{ countLabel(form.controls.episodes.length, 'episodio', 'episodios') }}
+    </span>
+  </div>
+
+  @if (season()?.problems?.length) {
+    <div role="alert" class="rounded-xl border border-accent/60 p-3 text-sm">
+      <p class="font-bold text-accent-strong">El documento guardado es inválido:</p>
+      <ul class="mt-1 list-disc pl-5 text-muted">
+        @for (problem of season()!.problems; track $index) {
+          <li>{{ problem }}</li>
+        }
+      </ul>
+    </div>
+  }
+
+  <div class="grid gap-4 sm:grid-cols-[8rem_1fr]">
+    <div>
+      <label class="field-label" [for]="'season-' + key + '-number'">Número</label>
+      <input
+        [id]="'season-' + key + '-number'"
+        type="number"
+        min="1"
+        max="9999"
+        step="1"
+        formControlName="number"
+        class="field"
+        [attr.aria-invalid]="form.controls.number.touched && form.controls.number.invalid"
+        [attr.aria-describedby]="'season-' + key + '-number-error'"
+      />
+      <p [id]="'season-' + key + '-number-error'" class="field-error empty:hidden">
+        {{ fieldError(form.controls.number) }}
+      </p>
+      @if (!isNew()) {
+        <p class="mt-1 text-xs text-muted">Para cambiarlo, creá otra temporada.</p>
+      }
+    </div>
+    <div>
+      <label class="field-label" [for]="'season-' + key + '-title-input'">Título</label>
+      <input
+        [id]="'season-' + key + '-title-input'"
+        type="text"
+        formControlName="title"
+        placeholder="Vacío: Temporada N"
+        class="field"
+        [attr.aria-describedby]="'season-' + key + '-title-error'"
+      />
+      <p [id]="'season-' + key + '-title-error'" class="field-error empty:hidden">
+        {{ fieldError(form.controls.title) }}
+      </p>
+    </div>
+  </div>
+
+  <div class="grid gap-4 sm:grid-cols-[1fr_10rem] sm:items-start">
+    <div>
+      <label class="field-label" [for]="'season-' + key + '-image'">Imagen</label>
+      <input
+        [id]="'season-' + key + '-image'"
+        type="text"
+        formControlName="image"
+        placeholder="images/seasons/s01.webp"
+        class="field"
+        [attr.aria-describedby]="'season-' + key + '-image-error'"
+      />
+      <p [id]="'season-' + key + '-image-error'" class="field-error empty:hidden">
+        {{ fieldError(form.controls.image) }}
+      </p>
+    </div>
+    <app-media-image
+      class="aspect-video rounded-lg border border-line"
+      [src]="value().image ?? ''"
+      [number]="season()?.entry?.number ?? value().number ?? undefined"
+      alt="Vista previa de la imagen de la temporada"
+    />
+  </div>
+
+  <fieldset class="flex flex-col gap-3">
+    <legend class="text-base font-bold text-white">Episodios</legend>
+    @for (episode of form.controls.episodes.controls; track episode; let i = $index) {
+      @let id = 'season-' + key + '-ep-' + i;
+      <div
+        [formGroup]="episode"
+        class="grid gap-3 rounded-xl border border-line p-3 sm:grid-cols-[6rem_1fr_8rem]"
+        role="group"
+        [attr.aria-label]="'Episodio ' + (episode.value.number ?? '')"
+      >
+        <div>
+          <label class="field-label" [for]="id + '-number'">Número</label>
+          <input
+            [id]="id + '-number'"
+            type="number"
+            min="1"
+            max="9999"
+            step="1"
+            formControlName="number"
+            class="field"
+            [attr.aria-describedby]="id + '-number-error'"
+          />
+          <p [id]="id + '-number-error'" class="field-error empty:hidden">
+            {{ fieldError(episode.controls.number) }}
+          </p>
+        </div>
+        <div class="flex flex-col gap-3">
+          <div>
+            <label class="field-label" [for]="id + '-title'">Título</label>
+            <input
+              [id]="id + '-title'"
+              type="text"
+              formControlName="title"
+              class="field"
+              [attr.aria-describedby]="id + '-title-error'"
+            />
+            <p [id]="id + '-title-error'" class="field-error empty:hidden">
+              {{ fieldError(episode.controls.title) }}
+            </p>
+          </div>
+          <div>
+            <label class="field-label" [for]="id + '-drive'">Enlace de Drive</label>
+            <input
+              [id]="id + '-drive'"
+              type="url"
+              formControlName="driveLink"
+              placeholder="https://drive.google.com/file/d/…/view"
+              class="field"
+              [attr.aria-describedby]="id + '-drive-error'"
+            />
+            <p [id]="id + '-drive-error'" class="field-error empty:hidden">
+              {{ fieldError(episode.controls.driveLink) }}
+            </p>
+          </div>
+          <div>
+            <label class="field-label" [for]="id + '-image'">Imagen</label>
+            <input
+              [id]="id + '-image'"
+              type="text"
+              formControlName="image"
+              placeholder="images/episodes/s01e01.webp"
+              class="field"
+              [attr.aria-describedby]="id + '-image-error'"
+            />
+            <p [id]="id + '-image-error'" class="field-error empty:hidden">
+              {{ fieldError(episode.controls.image) }}
+            </p>
+          </div>
+        </div>
+        <div class="flex flex-col gap-2">
+          <app-media-image
+            class="aspect-video rounded-lg border border-line"
+            [src]="value().episodes?.[i]?.image ?? ''"
+            [number]="value().episodes?.[i]?.number ?? undefined"
+            alt="Vista previa de la imagen del episodio"
+          />
+          <button type="button" class="btn btn-secondary text-sm" (click)="removeEpisode(i)">
+            Quitar
+          </button>
+        </div>
+      </div>
+    } @empty {
+      <p class="text-sm text-muted">
+        Sin episodios: la temporada no se muestra en el sitio hasta que tenga uno.
+      </p>
+    }
+    <div>
+      <button type="button" class="btn btn-secondary" (click)="addEpisode()">
+        Agregar episodio
+      </button>
+    </div>
+  </fieldset>
+
+  <div class="flex flex-wrap items-center gap-3 border-t border-line pt-4">
+    <button type="submit" class="btn btn-primary" [disabled]="state() === 'saving'">
+      {{ state() === 'saving' ? 'Guardando…' : isNew() ? 'Crear temporada' : 'Guardar temporada' }}
+    </button>
+    @if (!isNew()) {
+      <button
+        type="button"
+        class="btn btn-secondary"
+        [disabled]="state() === 'saving'"
+        (click)="remove()"
+      >
+        Borrar temporada
+      </button>
+    }
+    <p
+      aria-live="polite"
+      class="text-sm empty:hidden"
+      [class.text-accent-strong]="state() === 'error'"
+    >
+      @if (state() === 'saved') {
+        Guardado.
+      } @else if (state() === 'error') {
+        {{ message() }}
+      }
+    </p>
+  </div>
+</form>
