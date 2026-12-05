@@ -34,6 +34,11 @@ export function seriesBackdrop(series: Pick<Series, 'backdrop' | 'image'>): stri
   return series.backdrop || series.image;
 }
 
+/** Scripted scrolling: smooth, unless the user prefers reduced motion. */
+export function scrollBehavior(): ScrollBehavior {
+  return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+}
+
 /** Card image of a series: its image, else its backdrop (empty: gradient). */
 export function seriesCardImage(series: Pick<Series, 'backdrop' | 'image'>): string {
   return series.image || series.backdrop;

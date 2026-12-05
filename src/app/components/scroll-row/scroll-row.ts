@@ -1,4 +1,5 @@
 import { Component, ElementRef, afterEveryRender, input, signal, viewChild } from '@angular/core';
+import { scrollBehavior } from '../../services/display';
 
 /** Share of the visible width moved by one arrow click. */
 const PAGE = 0.85;
@@ -38,10 +39,6 @@ export class ScrollRow {
 
   protected scroll(direction: -1 | 1): void {
     const track = this.track().nativeElement;
-    const reduce = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    track.scrollBy?.({
-      left: direction * track.clientWidth * PAGE,
-      behavior: reduce ? 'auto' : 'smooth',
-    });
+    track.scrollBy?.({ left: direction * track.clientWidth * PAGE, behavior: scrollBehavior() });
   }
 }

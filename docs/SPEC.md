@@ -14,7 +14,7 @@ src/app/
   services/series.service.ts
   services/series-content.ts    # validación del contenido (y conversión del formato viejo)
   services/content-error.ts
-  services/display.ts           # enlaces, textos e imágenes compartidos por las pantallas
+  services/display.ts           # enlaces, textos, imágenes y scroll compartidos por las pantallas
   auth.guards.ts
   pages/login/
   pages/shell/                  # barra lateral (barra superior en el celular)
@@ -145,7 +145,7 @@ export interface Series {
 | `/` | Destacado de una serie y fila "Series" |
 | `/series/:seriesId` | Página de la serie, con la temporada más nueva seleccionada |
 | `/series/:seriesId/seasons/:seasonNumber` | La misma página, con esa temporada seleccionada |
-| `/series/:seriesId/seasons/:seasonNumber/episodes/:episodeNumber` | Reproductor del episodio, con su nombre y botón "Volver" |
+| `/series/:seriesId/seasons/:seasonNumber/episodes/:episodeNumber` | Reproductor del episodio, con su nombre, "Volver", "Anterior" y "Siguiente", y la lista de episodios de la serie debajo |
 | `**` | Página no encontrada (también para series, temporadas o episodios inexistentes), con botón "Volver" |
 
 Todas las rutas salvo `/login` son hijas de `shell` y pasan por `authGuard`, que corre en cada navegación. Usar `withComponentInputBinding()` y carga diferida con `loadComponent`. Los enlaces se arman con `services/display.ts`.
@@ -156,6 +156,7 @@ La serie y la serie con temporada son **una sola ruta** (`seriesPageMatcher` en 
 
 - Todo ocurre en la misma ventana con el router de Angular, sin recargar. No usar `target="_blank"` ni `history.back()`.
 - "Volver": del episodio a su temporada (`/series/<id>/seasons/<n>`, con esa temporada seleccionada) y de la página no encontrada al inicio. Desde la serie, el inicio está en la barra lateral ("Inicio") y en el logo.
+- "Anterior" y "Siguiente" (en el reproductor) y las tarjetas de la lista de episodios cambian de episodio con el router: la página se reutiliza, el reproductor se crea de nuevo con el video nuevo y el scroll vuelve arriba.
 - Elegir una temporada reemplaza la URL (`replaceUrl`) y no mueve el scroll (`scroll="manual"`).
 - En los demás cambios de pantalla, el scroll vuelve arriba.
 
@@ -228,7 +229,12 @@ Se arma en tiempo de ejecución a partir del contenido:
 
 ### Episodio
 
-- Nombre del episodio (`Serie - S02E16`), título si tiene, botón "Volver" y el reproductor.
+- Primera pantalla, sin hacer scroll: arriba, el nombre del episodio (`Serie - S02E16`) y su título si tiene; al lado (debajo en el celular), "Volver", "Anterior" y "Siguiente". Debajo, el reproductor, lo más grande que entre en 16:9 en el resto de la pantalla (como mínimo 12rem de alto: en un celular apaisado, la pista "Más episodios" puede quedar abajo del borde).
+- "Anterior" y "Siguiente" siguen el orden de la serie (temporada y número, de menor a mayor) y pasan de una temporada a la siguiente: del último episodio de la temporada 1 al primero de la 2. No pasan a otra serie. Su nombre accesible incluye el episodio de destino (`Siguiente: Serie - S01E02`). En el primer y el último episodio de la serie, el botón correspondiente queda desactivado (`aria-disabled`, sin `href`) pero sigue siendo el mismo elemento enfocable, para no perder el foco al avanzar con el teclado.
+- Si la serie tiene más de un episodio, al pie de la primera pantalla hay una pista discreta "Más episodios" con una flecha hacia abajo (rebota levemente, salvo con `prefers-reduced-motion`). Al activarla, desplaza hasta la lista (sin animación con `prefers-reduced-motion`) y pone el foco en su título.
+- Debajo de la primera pantalla, la sección "Episodios": la cantidad de episodios de la temporada mostrada, un selector de temporadas (botones con `aria-pressed`, de menor a mayor; solo si hay más de una) con la temporada del episodio seleccionada, y una grilla adaptable (2 columnas en el celular, hasta 5 en pantallas grandes) con las miniaturas de sus episodios: imagen, "EP n" y título. Elegir otra temporada cambia la grilla sin navegar; al abrir otro episodio, vuelve a seleccionarse su temporada.
+- El episodio que se está viendo lleva borde rojo, la etiqueta "Viendo ahora" y `aria-current="page"`. Las miniaturas se elevan levemente al pasar el cursor, como las demás tarjetas.
+- Con un solo episodio en la serie no hay lista ni pista.
 
 ## Reproductor
 
@@ -237,6 +243,7 @@ Se arma en tiempo de ejecución a partir del contenido:
 - Usar `bypassSecurityTrustResourceUrl` solo con un ID extraído así, y solo en `video-player`.
 - Si el enlace está vacío o es inválido, mostrar "Episodio no disponible".
 - Mantener el reproductor aislado para poder cambiar de Drive a otro proveedor.
+- La página del episodio crea un reproductor nuevo para cada episodio (en lugar de cambiar el `src` del mismo `iframe`, que agregaría una entrada al historial del navegador y haría que "Atrás" no salga del episodio).
 - No agregar controles de reproducción propios: solo los del reproductor embebido.
 
 ## Imágenes
@@ -274,7 +281,7 @@ Nunito (Google Fonts) para el texto, en 400, 600 y 800. Oswald (Google Fonts, 50
 
 - Fondo: color base liso.
 - Paneles (`panel`): fondo `--color-deep`, borde `--color-line`, bordes redondeados (`rounded-2xl`).
-- Botón principal (`btn btn-primary`): píldora roja con texto blanco. Botón secundario (`btn btn-secondary`, "Volver"): relleno translúcido con borde. Flechas (`btn btn-round`): redondas, oscuras, rojas al pasar el cursor.
+- Botón principal (`btn btn-primary`): píldora roja con texto blanco. Botón secundario (`btn btn-secondary`: "Volver", "Anterior", "Siguiente"): relleno translúcido con borde. Un botón desactivado (`disabled`, o `aria-disabled="true"` en un enlace) se ve atenuado y no reacciona al cursor. Flechas (`btn btn-round`): redondas, oscuras, rojas al pasar el cursor.
 - Foco visible: contorno blanco (se ve también sobre el rojo).
 - Tarjetas y miniaturas: redondeadas, con imagen, degradado oscuro abajo y sombra; al pasar el cursor o enfocar, se elevan levemente y el borde se aclara.
 
@@ -308,6 +315,7 @@ Nunito (Google Fonts) para el texto, en 400, 600 y 800. Oswald (Google Fonts, 50
 - [x] `firestore.rules` y su entrada en `firebase.json`
 - [x] Varias series: lista `series` con `id`, `title` opcional en la raíz para el logo y la pestaña del inicio, rutas `/series/:seriesId/...`, formato viejo aceptado
 - [x] Diseño de catálogo de streaming: barra lateral, inicio con destacado y fila "Series", página de la serie con temporadas y fila de episodios, `backdrop` opcional, acento rojo (reemplaza el estilo de vidrio azul)
+- [x] Reproductor: "Anterior" y "Siguiente" en el orden de la serie, reproductor del tamaño de la pantalla y lista de episodios con selector de temporadas debajo
 - [ ] Opcional: pasar `content/series` en Firestore al formato de varias series (ver "Formato viejo")
 - [ ] Completar `firebase.config.ts` con el `firebaseConfig` del proyecto
 - [ ] En la consola: crear usuarios, documentos `allowedUsers/{uid}` y `content/series`, y desactivar el registro
@@ -323,6 +331,7 @@ Nunito (Google Fonts) para el texto, en 400, 600 y 800. Oswald (Google Fonts, 50
 - El contenido en el formato viejo sigue funcionando.
 - Una imagen faltante o rota muestra el degradado.
 - Desde un episodio, "Volver" lleva a su serie con su temporada seleccionada.
+- En el reproductor, "Siguiente" en el último episodio de una temporada abre el primero de la siguiente, sin recargar la página y con el scroll arriba; en el primer y el último episodio de la serie, "Anterior" o "Siguiente" está desactivado.
 - "Ver primer episodio" y "Ver ahora" abren el primer episodio de la serie.
 - Recargar la página de una serie, de una temporada o de un episodio funciona.
 - Se ve bien en escritorio y en el celular, con 1 y con varias series.
