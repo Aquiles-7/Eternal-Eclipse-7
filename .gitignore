@@ -55,3 +55,10 @@ docs/reference-*.png
 
 # Third-party design references (never published)
 docs/*.png
+
+# Credentials (never commit)
+.env
+.env.*
+*service-account*.json
+*serviceAccount*.json
+*-adminsdk-*.json
