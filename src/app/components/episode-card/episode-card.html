@@ -1,6 +1,6 @@
 @let ep = episode();
 <a
-  [routerLink]="['/seasons', ep.seasonNumber, 'episodes', ep.episodeNumber]"
+  [routerLink]="link()"
   [attr.aria-label]="ep.title ? ep.name + ': ' + ep.title : ep.name"
   class="group glass focus-ring flex h-full flex-col overflow-hidden rounded-2xl shadow-lg shadow-black/30 transition-[transform,border-color] duration-200 hover:-translate-y-1 hover:border-accent focus-visible:border-accent"
 >

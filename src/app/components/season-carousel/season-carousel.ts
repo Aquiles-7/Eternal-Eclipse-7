@@ -14,6 +14,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Season } from '../../models/series.model';
+import { countLabel, seasonLink } from '../../services/display';
 import { MediaImage } from '../media-image/media-image';
 
 /** Cards visible on each side of the active one. */
@@ -129,9 +130,10 @@ export class SeasonCarousel {
   }
 
   protected episodesLabel(season: Season): string {
-    const count = season.episodes.length;
-    return `${count} ${count === 1 ? 'episodio' : 'episodios'}`;
+    return countLabel(season.episodes.length, 'episodio', 'episodios');
   }
+
+  protected readonly seasonLink = seasonLink;
 
   go(index: number, focus = false): void {
     const last = this.seasons().length - 1;

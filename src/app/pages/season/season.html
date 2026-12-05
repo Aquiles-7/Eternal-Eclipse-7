@@ -1,16 +1,19 @@
-@if (season(); as season) {
+@let show = series();
+@if (show && season(); as season) {
   <main class="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-6 sm:gap-8 sm:px-6 sm:py-10">
     <header class="glass flex flex-wrap items-center justify-between gap-4 rounded-3xl p-5 sm:p-8">
       <div>
-        <p class="text-sm font-bold tracking-widest text-accent uppercase">{{ seriesTitle() }}</p>
-        <h1 class="mt-1 text-3xl leading-tight font-extrabold text-white sm:text-5xl">
+        <p class="text-sm font-bold tracking-widest text-accent uppercase">{{ show.title }}</p>
+        <h1
+          class="mt-1 font-display text-3xl leading-tight font-bold text-white uppercase sm:text-5xl"
+        >
           {{ season.title }}
         </h1>
         <p class="mt-1 text-muted">
-          {{ season.episodes.length }} {{ season.episodes.length === 1 ? 'episodio' : 'episodios' }}
+          {{ countLabel(season.episodes.length, 'episodio', 'episodios') }}
         </p>
       </div>
-      <a class="btn btn-secondary" routerLink="/">
+      <a class="btn btn-secondary" [routerLink]="seriesLink(show.id)">
         <svg
           aria-hidden="true"
           viewBox="0 0 24 24"

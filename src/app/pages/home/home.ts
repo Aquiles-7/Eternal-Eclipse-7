@@ -1,17 +1,16 @@
 import { Component, inject } from '@angular/core';
-import { FeaturedEpisode } from '../../components/featured-episode/featured-episode';
-import { SeasonCarousel } from '../../components/season-carousel/season-carousel';
+import { SeriesCard } from '../../components/series-card/series-card';
 import { SeriesService } from '../../services/series.service';
 
+/** Every series with episodes, as cards. */
 @Component({
   selector: 'app-home',
-  imports: [FeaturedEpisode, SeasonCarousel],
+  imports: [SeriesCard],
   templateUrl: './home.html',
 })
 export class Home {
-  private readonly series = inject(SeriesService);
+  private readonly content = inject(SeriesService);
 
-  protected readonly info = this.series.series;
-  protected readonly seasons = this.series.seasons;
-  protected readonly latestEpisode = this.series.latestEpisode;
+  protected readonly siteTitle = this.content.siteTitle;
+  protected readonly seriesList = this.content.seriesList;
 }

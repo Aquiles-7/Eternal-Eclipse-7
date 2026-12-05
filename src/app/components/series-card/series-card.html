@@ -1,0 +1,22 @@
+@let info = series();
+<a
+  [routerLink]="link()"
+  [attr.aria-label]="info.title + ', ' + summary()"
+  class="group focus-ring relative block aspect-video overflow-hidden rounded-3xl border border-line bg-deep shadow-2xl shadow-black/40 transition-[transform,border-color] duration-200 hover:-translate-y-1 hover:border-accent focus-visible:border-accent"
+>
+  <app-media-image class="absolute inset-0" [src]="image()" [eager]="eager()" />
+  <span
+    aria-hidden="true"
+    class="absolute inset-x-0 bottom-0 flex flex-col gap-1 bg-linear-to-t from-night via-night/80 to-transparent px-5 pt-16 pb-5"
+  >
+    @if (info.subtitle) {
+      <span class="text-xs font-bold tracking-widest text-accent uppercase">{{
+        info.subtitle
+      }}</span>
+    }
+    <span class="font-display text-2xl leading-tight font-bold text-white uppercase sm:text-3xl">{{
+      info.title
+    }}</span>
+    <span class="text-sm font-semibold text-muted">{{ summary() }}</span>
+  </span>
+</a>

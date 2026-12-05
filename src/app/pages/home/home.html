@@ -1,16 +1,18 @@
-<main class="mx-auto flex max-w-6xl flex-col gap-10 px-4 py-6 sm:gap-14 sm:px-6 sm:py-10">
-  @if (latestEpisode(); as episode) {
-    <app-featured-episode [series]="info()" [episode]="episode" />
-
-    <section aria-labelledby="seasons-title">
-      <h2 id="seasons-title" class="mb-2 text-2xl font-extrabold text-white sm:text-3xl">
-        Temporadas
-      </h2>
-      <app-season-carousel [seasons]="seasons()" />
-    </section>
+<main class="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-6 sm:gap-8 sm:px-6 sm:py-10">
+  @if (seriesList().length > 0) {
+    <h1 class="font-display text-3xl font-bold text-white uppercase sm:text-4xl">Series</h1>
+    <ul class="grid gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
+      @for (series of seriesList(); track series.id; let first = $first) {
+        <li>
+          <app-series-card [series]="series" [eager]="first" />
+        </li>
+      }
+    </ul>
   } @else {
     <div class="glass flex flex-col items-center gap-3 rounded-3xl px-6 py-20 text-center">
-      <h1 class="text-4xl font-extrabold text-white sm:text-6xl">{{ info().title }}</h1>
+      <h1 class="font-display text-4xl font-bold text-white uppercase sm:text-6xl">
+        {{ siteTitle() }}
+      </h1>
       <p class="text-muted">Todavía no hay episodios.</p>
     </div>
   }

@@ -31,7 +31,7 @@
         >
           <a
             #cardLink
-            [routerLink]="['/seasons', season.number]"
+            [routerLink]="seasonLink(season)"
             [attr.tabindex]="current ? null : -1"
             [attr.aria-label]="season.title + ', ' + episodesLabel(season)"
             draggable="false"

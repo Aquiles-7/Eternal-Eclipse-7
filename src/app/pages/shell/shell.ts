@@ -1,12 +1,12 @@
 import { Component, inject, signal } from '@angular/core';
-import { Router, RouterOutlet } from '@angular/router';
+import { Router, RouterLink, RouterOutlet } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
 import { SeriesService } from '../../services/series.service';
 
-/** Layout of every signed-in screen: sign-out button, then the content or its loading error. */
+/** Layout of every signed-in screen: logo and sign-out button, then the content or its error. */
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet],
+  imports: [RouterLink, RouterOutlet],
   templateUrl: './shell.html',
 })
 export class Shell {
@@ -16,6 +16,8 @@ export class Shell {
 
   protected readonly status = this.series.status;
   protected readonly error = this.series.error;
+  /** Logo text; empty (no logo) while there is no content. */
+  protected readonly siteTitle = this.series.siteTitle;
   protected readonly signingOut = signal(false);
 
   protected async retry(): Promise<void> {

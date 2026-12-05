@@ -7,7 +7,7 @@ export const NOT_FOUND_TITLE = 'Página no encontrada';
 export const LOGIN_TITLE = 'Iniciar sesión';
 export const LOAD_ERROR_TITLE = 'No se pudo cargar el contenido';
 
-/** Tab titles, always built from `series.title`; a fixed text while there is no content. */
+/** Tab titles, always built from the content; a fixed text while there is no content. */
 function withContent(build: (series: SeriesService, route: ActivatedRouteSnapshot) => string) {
   return ((route: ActivatedRouteSnapshot) => {
     const series = inject(SeriesService);
@@ -15,22 +15,32 @@ function withContent(build: (series: SeriesService, route: ActivatedRouteSnapsho
   }) satisfies ResolveFn<string>;
 }
 
-const homeTitle = withContent((series) => series.seriesTitle());
+function notFound(series: SeriesService): string {
+  return `${NOT_FOUND_TITLE} · ${series.siteTitle()}`;
+}
+
+const homeTitle = withContent((series) => series.siteTitle());
+
+const seriesTitle = withContent(
+  (series, route) => series.getSeries(route.paramMap.get('seriesId'))?.title ?? notFound(series),
+);
 
 const seasonTitle = withContent((series, route) => {
-  const season = series.seasonFromParam(route.paramMap.get('seasonNumber'));
-  return `${season?.title ?? NOT_FOUND_TITLE} · ${series.seriesTitle()}`;
+  const show = series.getSeries(route.paramMap.get('seriesId'));
+  const season = series.seasonFromParams(show?.id, route.paramMap.get('seasonNumber'));
+  return show && season ? `${season.title} · ${show.title}` : notFound(series);
 });
 
-const episodeTitle = withContent((series, route) => {
-  const episode = series.episodeFromParams(
-    route.paramMap.get('seasonNumber'),
-    route.paramMap.get('episodeNumber'),
-  );
-  return episode?.name ?? `${NOT_FOUND_TITLE} · ${series.seriesTitle()}`;
-});
+const episodeTitle = withContent(
+  (series, route) =>
+    series.episodeFromParams(
+      route.paramMap.get('seriesId'),
+      route.paramMap.get('seasonNumber'),
+      route.paramMap.get('episodeNumber'),
+    )?.name ?? notFound(series),
+);
 
-const notFoundTitle = withContent((series) => `${NOT_FOUND_TITLE} · ${series.seriesTitle()}`);
+const notFoundTitle = withContent(notFound);
 
 export const routes: Routes = [
   {
@@ -55,13 +65,19 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/home/home').then((m) => m.Home),
       },
       {
-        path: 'seasons/:seasonNumber',
+        path: 'series/:seriesId',
+        title: seriesTitle,
+        runGuardsAndResolvers: 'always',
+        loadComponent: () => import('./pages/series/series').then((m) => m.SeriesPage),
+      },
+      {
+        path: 'series/:seriesId/seasons/:seasonNumber',
         title: seasonTitle,
         runGuardsAndResolvers: 'always',
         loadComponent: () => import('./pages/season/season').then((m) => m.SeasonPage),
       },
       {
-        path: 'seasons/:seasonNumber/episodes/:episodeNumber',
+        path: 'series/:seriesId/seasons/:seasonNumber/episodes/:episodeNumber',
         title: episodeTitle,
         runGuardsAndResolvers: 'always',
         loadComponent: () => import('./pages/episode/episode').then((m) => m.EpisodePage),

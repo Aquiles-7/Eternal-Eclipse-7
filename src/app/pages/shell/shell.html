@@ -1,13 +1,21 @@
-<div class="mx-auto flex max-w-7xl justify-end px-4 pt-4 sm:px-6">
+<header class="mx-auto flex max-w-7xl items-center gap-4 px-4 pt-4 sm:px-6">
+  @if (siteTitle()) {
+    <a
+      routerLink="/"
+      class="focus-ring min-w-0 truncate rounded-md font-display text-xl font-bold tracking-[0.2em] text-white uppercase transition-colors hover:text-accent sm:text-2xl"
+    >
+      {{ siteTitle() }}
+    </a>
+  }
   <button
     type="button"
-    class="btn btn-secondary min-h-9 px-4 py-2 text-sm"
+    class="btn btn-secondary ms-auto min-h-9 shrink-0 px-4 py-2 text-sm"
     [disabled]="signingOut()"
     (click)="logout()"
   >
     Cerrar sesión
   </button>
-</div>
+</header>
 
 @switch (status()) {
   @case ('ready') {

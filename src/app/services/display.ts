@@ -1,0 +1,30 @@
+/* Links and labels shared by the screens. */
+import { Episode, Season } from '../models/series.model';
+
+/** Router commands for each screen, so every link is built the same way. */
+export function seriesLink(seriesId: string): (string | number)[] {
+  return ['/series', seriesId];
+}
+
+export function seasonLink(season: Pick<Season, 'seriesId' | 'number'>): (string | number)[] {
+  return [...seriesLink(season.seriesId), 'seasons', season.number];
+}
+
+export function episodeLink(episode: Episode): (string | number)[] {
+  return [
+    ...seasonLink({ seriesId: episode.seriesId, number: episode.seasonNumber }),
+    'episodes',
+    episode.episodeNumber,
+  ];
+}
+
+/** `1 temporada`, `3 episodios`. */
+export function countLabel(count: number, singular: string, plural: string): string {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
+/** `2 temporadas · 5 episodios`. */
+export function seriesSummary(seasons: readonly Season[]): string {
+  const episodes = seasons.reduce((total, season) => total + season.episodes.length, 0);
+  return `${countLabel(seasons.length, 'temporada', 'temporadas')} · ${countLabel(episodes, 'episodio', 'episodios')}`;
+}

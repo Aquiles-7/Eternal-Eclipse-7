@@ -5,8 +5,9 @@ import {
   EpisodeEntry,
   Season,
   SeasonEntry,
+  Series,
   SeriesData,
-  SeriesInfo,
+  SeriesEntry,
 } from '../models/series.model';
 import { AuthService } from './auth.service';
 import { contentErrorMessage } from './content-error';
@@ -14,12 +15,12 @@ import { episodeCode, parseSeriesContent } from './series-content';
 
 export { episodeCode } from './series-content';
 
-/** Where the series content comes from: the raw `data` field of `content/series`. */
+/** Where the content comes from: the raw `data` field of `content/series`. */
 export interface SeriesSource {
   load(): Promise<unknown>;
 }
 
-/** Source of the series content. Overridable in tests. */
+/** Source of the content. Overridable in tests. */
 export const SERIES_SOURCE = new InjectionToken<SeriesSource>('SERIES_SOURCE', {
   providedIn: 'root',
   factory: () => ({
@@ -28,8 +29,6 @@ export const SERIES_SOURCE = new InjectionToken<SeriesSource>('SERIES_SOURCE', {
 });
 
 export type ContentStatus = 'idle' | 'loading' | 'ready' | 'error';
-
-const EMPTY_SERIES: SeriesInfo = { title: '', subtitle: '', synopsis: '', image: '' };
 
 /** Display name of an episode: `<series title> - <code>`. */
 export function episodeName(seriesTitle: string, code: string): string {
@@ -41,14 +40,24 @@ export function seasonTitle(number: number, title?: string): string {
   return title?.trim() || `Temporada ${number}`;
 }
 
-/** Builds an episode from its entry, its season number and the series title. */
-export function toEpisode(entry: EpisodeEntry, seasonNumber: number, seriesTitle: string): Episode {
+/** Logo and home tab title: the root `title`, or the first series title. */
+export function siteTitle(data: SeriesData): string {
+  return data.title?.trim() || data.series[0]?.title.trim() || '';
+}
+
+/** Builds an episode from its entry, its season number and its series. */
+export function toEpisode(
+  entry: EpisodeEntry,
+  seasonNumber: number,
+  series: Pick<SeriesEntry, 'id' | 'title'>,
+): Episode {
   const code = episodeCode(seasonNumber, entry.number);
   return {
+    seriesId: series.id,
     seasonNumber,
     episodeNumber: entry.number,
     code,
-    name: episodeName(seriesTitle, code),
+    name: episodeName(series.title, code),
     title: entry.title,
     driveLink: entry.driveLink,
     image: entry.image,
@@ -56,26 +65,46 @@ export function toEpisode(entry: EpisodeEntry, seasonNumber: number, seriesTitle
 }
 
 /**
- * Builds the displayed seasons: sorts seasons and episodes numerically, resolves names and codes,
- * and leaves out seasons without episodes.
+ * Builds the displayed seasons of a series: sorts seasons and episodes numerically, resolves
+ * names and codes, and leaves out seasons without episodes.
  */
-export function buildSeasons(entries: readonly SeasonEntry[], seriesTitle: string): Season[] {
+export function buildSeasons(
+  entries: readonly SeasonEntry[],
+  series: Pick<SeriesEntry, 'id' | 'title'>,
+): Season[] {
   return entries
     .filter((entry) => entry.episodes.length > 0)
     .map((entry) => ({
+      seriesId: series.id,
       number: entry.number,
       title: seasonTitle(entry.number, entry.title),
       image: entry.image,
       episodes: entry.episodes
-        .map((episode) => toEpisode(episode, entry.number, seriesTitle))
+        .map((episode) => toEpisode(episode, entry.number, series))
         .sort((a, b) => a.episodeNumber - b.episodeNumber),
     }))
     .sort((a, b) => a.number - b.number);
 }
 
 /**
- * Single entry point to the series content. The content is loaded after sign-in, validated,
- * kept only in memory and cleared on sign-out.
+ * Builds the displayed series, in content order, leaving out series without episodes.
+ */
+export function buildSeries(entries: readonly SeriesEntry[]): Series[] {
+  return entries.flatMap((entry) => {
+    const seasons = buildSeasons(entry.seasons, entry);
+    const firstEpisode = seasons.at(0)?.episodes.at(0);
+    const latestEpisode = seasons.at(-1)?.episodes.at(-1);
+    if (!firstEpisode || !latestEpisode) {
+      return [];
+    }
+    const { id, title, subtitle, synopsis, image } = entry;
+    return [{ id, title, subtitle, synopsis, image, seasons, firstEpisode, latestEpisode }];
+  });
+}
+
+/**
+ * Single entry point to the content. It is loaded after sign-in, validated, kept only in memory
+ * and cleared on sign-out.
  */
 @Injectable({ providedIn: 'root' })
 export class SeriesService {
@@ -92,17 +121,17 @@ export class SeriesService {
   /** Message for the user when `status` is `error`. */
   readonly error = this.currentError.asReadonly();
 
-  readonly series = computed(() => this.data()?.series ?? EMPTY_SERIES);
-
-  readonly seriesTitle = computed(() => this.series().title);
-
-  readonly seasons = computed<readonly Season[]>(() => {
+  /** Logo and home tab title; empty while there is no content. */
+  readonly siteTitle = computed(() => {
     const data = this.data();
-    return data ? buildSeasons(data.seasons, data.series.title) : [];
+    return data ? siteTitle(data) : '';
   });
 
-  /** Most recent episode: highest season, then highest episode number. */
-  readonly latestEpisode = computed(() => this.seasons().at(-1)?.episodes.at(-1));
+  /** Series with at least one episode, in content order. */
+  readonly seriesList = computed<readonly Series[]>(() => {
+    const data = this.data();
+    return data ? buildSeries(data.series) : [];
+  });
 
   constructor() {
     inject(AuthService)
@@ -153,31 +182,43 @@ export class SeriesService {
     return false;
   }
 
-  getSeason(seasonNumber: number): Season | undefined {
-    return this.seasons().find((season) => season.number === seasonNumber);
+  getSeries(seriesId: string | null | undefined): Series | undefined {
+    return this.seriesList().find((series) => series.id === seriesId);
   }
 
-  findEpisode(seasonNumber: number, episodeNumber: number): Episode | undefined {
-    return this.getSeason(seasonNumber)?.episodes.find(
+  getSeason(seriesId: string | null | undefined, seasonNumber: number): Season | undefined {
+    return this.getSeries(seriesId)?.seasons.find((season) => season.number === seasonNumber);
+  }
+
+  findEpisode(
+    seriesId: string | null | undefined,
+    seasonNumber: number,
+    episodeNumber: number,
+  ): Episode | undefined {
+    return this.getSeason(seriesId, seasonNumber)?.episodes.find(
       (episode) => episode.episodeNumber === episodeNumber,
     );
   }
 
-  /** Finds a season from a route param; `undefined` when invalid or unknown. */
-  seasonFromParam(seasonParam: string | null | undefined): Season | undefined {
+  /** Finds a season from route params; `undefined` when invalid or unknown. */
+  seasonFromParams(
+    seriesId: string | null | undefined,
+    seasonParam: string | null | undefined,
+  ): Season | undefined {
     const number = parseRouteNumber(seasonParam);
-    return number === undefined ? undefined : this.getSeason(number);
+    return number === undefined ? undefined : this.getSeason(seriesId, number);
   }
 
   /** Finds an episode from route params; `undefined` when invalid or unknown. */
   episodeFromParams(
+    seriesId: string | null | undefined,
     seasonParam: string | null | undefined,
     episodeParam: string | null | undefined,
   ): Episode | undefined {
     const episodeNumber = parseRouteNumber(episodeParam);
     return episodeNumber === undefined
       ? undefined
-      : this.seasonFromParam(seasonParam)?.episodes.find(
+      : this.seasonFromParams(seriesId, seasonParam)?.episodes.find(
           (episode) => episode.episodeNumber === episodeNumber,
         );
   }

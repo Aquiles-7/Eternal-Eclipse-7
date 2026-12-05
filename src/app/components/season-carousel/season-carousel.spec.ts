@@ -5,6 +5,7 @@ import { SeasonCarousel } from './season-carousel';
 
 function makeSeasons(count: number): Season[] {
   return Array.from({ length: count }, (_, i) => ({
+    seriesId: 'demo',
     number: i + 1,
     title: `Temporada ${i + 1}`,
     image: '',
@@ -46,9 +47,9 @@ describe('SeasonCarousel', () => {
   it('links each card to its season', () => {
     const host = render(3);
     expect(links(host).map((a) => a.getAttribute('href'))).toEqual([
-      '/seasons/1',
-      '/seasons/2',
-      '/seasons/3',
+      '/series/demo/seasons/1',
+      '/series/demo/seasons/2',
+      '/series/demo/seasons/3',
     ]);
     expect(links(host)[0].getAttribute('aria-label')).toBe('Temporada 1, 0 episodios');
   });
@@ -62,7 +63,7 @@ describe('SeasonCarousel', () => {
     it('shows a single centred card without arrows', () => {
       const host = render(1);
       expect(items(host)).toHaveLength(1);
-      expect(activeHref(host)).toBe('/seasons/1');
+      expect(activeHref(host)).toBe('/series/demo/seasons/1');
       expect(host.querySelectorAll('button')).toHaveLength(0);
     });
   });
@@ -75,7 +76,7 @@ describe('SeasonCarousel', () => {
 
       button(host, 'Temporada siguiente')?.click();
       update();
-      expect(activeHref(host)).toBe('/seasons/2');
+      expect(activeHref(host)).toBe('/series/demo/seasons/2');
       expect(button(host, 'Temporada anterior')?.disabled).toBe(false);
       expect(button(host, 'Temporada siguiente')?.disabled).toBe(true);
     });
@@ -106,29 +107,29 @@ describe('SeasonCarousel', () => {
         update();
       };
       press('ArrowRight');
-      expect(activeHref(host)).toBe('/seasons/2');
+      expect(activeHref(host)).toBe('/series/demo/seasons/2');
       press('End');
-      expect(activeHref(host)).toBe('/seasons/5');
+      expect(activeHref(host)).toBe('/series/demo/seasons/5');
       press('ArrowRight');
-      expect(activeHref(host)).toBe('/seasons/5');
+      expect(activeHref(host)).toBe('/series/demo/seasons/5');
       press('ArrowLeft');
-      expect(activeHref(host)).toBe('/seasons/4');
+      expect(activeHref(host)).toBe('/series/demo/seasons/4');
       press('Home');
-      expect(activeHref(host)).toBe('/seasons/1');
+      expect(activeHref(host)).toBe('/series/demo/seasons/1');
     });
 
     it('moves with a swipe', () => {
       const host = render(5);
       swipe(host, 300, 200);
-      expect(activeHref(host)).toBe('/seasons/2');
+      expect(activeHref(host)).toBe('/series/demo/seasons/2');
       swipe(host, 200, 300);
-      expect(activeHref(host)).toBe('/seasons/1');
+      expect(activeHref(host)).toBe('/series/demo/seasons/1');
     });
 
     it('ignores short drags', () => {
       const host = render(5);
       swipe(host, 300, 280);
-      expect(activeHref(host)).toBe('/seasons/1');
+      expect(activeHref(host)).toBe('/series/demo/seasons/1');
     });
 
     function clickCard(card: HTMLAnchorElement): void {
@@ -151,10 +152,10 @@ describe('SeasonCarousel', () => {
       clickCard(side);
       update();
       expect(navigate).not.toHaveBeenCalled();
-      expect(activeHref(host)).toBe('/seasons/3');
+      expect(activeHref(host)).toBe('/series/demo/seasons/3');
 
       clickCard(links(host)[2]);
-      expect(String(navigate.mock.calls[0]?.[0])).toBe('/seasons/3');
+      expect(String(navigate.mock.calls[0]?.[0])).toBe('/series/demo/seasons/3');
     });
 
     it('lets the arrow buttons work after a touch drag that fired no click', () => {
@@ -162,7 +163,7 @@ describe('SeasonCarousel', () => {
       swipe(host, 300, 200);
       button(host, 'Temporada siguiente')?.click();
       update();
-      expect(activeHref(host)).toBe('/seasons/3');
+      expect(activeHref(host)).toBe('/series/demo/seasons/3');
     });
 
     function pointer(target: Element, type: string, clientX: number): void {
@@ -178,11 +179,11 @@ describe('SeasonCarousel', () => {
       // While dragging, the cards move without transition but nothing changes yet.
       expect(items(host)[0].style.transition).toBe('none');
       expect(items(host)[0].style.transform).not.toBe('translateX(0%) scale(1) rotateY(0deg)');
-      expect(activeHref(host)).toBe('/seasons/1');
+      expect(activeHref(host)).toBe('/series/demo/seasons/1');
       // Two card steps (fallback width 200px, step 62% = 124px) to the left.
       pointer(card, 'pointermove', 400 - 248);
       pointer(card, 'pointerup', 400 - 248);
-      expect(activeHref(host)).toBe('/seasons/3');
+      expect(activeHref(host)).toBe('/series/demo/seasons/3');
       expect(items(host)[0].style.transition).toBe('');
     });
 
@@ -195,7 +196,7 @@ describe('SeasonCarousel', () => {
       pointer(card, 'pointermove', 300);
       pointer(card, 'pointerup', 300);
       clickCard(card);
-      expect(activeHref(host)).toBe('/seasons/1');
+      expect(activeHref(host)).toBe('/series/demo/seasons/1');
       expect(navigate).not.toHaveBeenCalled();
     });
 
@@ -234,7 +235,7 @@ describe('SeasonCarousel', () => {
       links(host)[0].dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
       );
-      expect(String(navigate.mock.calls[0]?.[0])).toBe('/seasons/2');
+      expect(String(navigate.mock.calls[0]?.[0])).toBe('/series/demo/seasons/2');
     });
 
     it('opens a season on a plain click or with Enter after a swipe', () => {
@@ -243,12 +244,12 @@ describe('SeasonCarousel', () => {
       const card = links(host)[0];
       swipe(host, 10, 12, card);
       clickCard(card);
-      expect(String(navigate.mock.calls[0]?.[0])).toBe('/seasons/1');
+      expect(String(navigate.mock.calls[0]?.[0])).toBe('/series/demo/seasons/1');
 
       swipe(host, 300, 200);
       // Keyboard activation fires a click with detail 0.
       links(host)[1].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-      expect(String(navigate.mock.calls[1]?.[0])).toBe('/seasons/2');
+      expect(String(navigate.mock.calls[1]?.[0])).toBe('/series/demo/seasons/2');
     });
   });
 });

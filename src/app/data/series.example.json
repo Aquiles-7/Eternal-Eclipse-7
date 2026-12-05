@@ -1,26 +1,47 @@
 {
-  "series": {
-    "title": "Serie de Ejemplo",
-    "subtitle": "Web serie animada",
-    "synopsis": "Contenido ficticio de ejemplo. El contenido real se guarda en Firestore (content/series, campo \"data\").",
-    "image": ""
-  },
-  "seasons": [
+  "title": "Estudio de Ejemplo",
+  "series": [
     {
-      "number": 1,
-      "title": "El comienzo",
+      "id": "serie-de-ejemplo",
+      "title": "Serie de Ejemplo",
+      "subtitle": "Web serie animada",
+      "synopsis": "Contenido ficticio de ejemplo. El contenido real se guarda en Firestore (content/series, campo \"data\").",
       "image": "",
-      "episodes": [
-        { "number": 1, "title": "Piloto", "driveLink": "https://drive.google.com/file/d/EXAMPLE-s01e01/view", "image": "" },
-        { "number": 2, "title": "", "driveLink": "", "image": "" }
+      "seasons": [
+        {
+          "number": 1,
+          "title": "El comienzo",
+          "image": "",
+          "episodes": [
+            { "number": 1, "title": "Piloto", "driveLink": "https://drive.google.com/file/d/EXAMPLE-s01e01/view", "image": "" },
+            { "number": 2, "title": "", "driveLink": "", "image": "" }
+          ]
+        },
+        {
+          "number": 2,
+          "title": "",
+          "image": "images/seasons/s02.webp",
+          "episodes": [
+            { "number": 1, "title": "", "driveLink": "https://drive.google.com/file/d/EXAMPLE-s02e01/view", "image": "" }
+          ]
+        }
       ]
     },
     {
-      "number": 2,
-      "title": "",
-      "image": "images/seasons/s02.webp",
-      "episodes": [
-        { "number": 1, "title": "", "driveLink": "https://drive.google.com/file/d/EXAMPLE-s02e01/view", "image": "" }
+      "id": "otra-serie",
+      "title": "Otra Serie",
+      "subtitle": "",
+      "synopsis": "",
+      "image": "",
+      "seasons": [
+        {
+          "number": 1,
+          "title": "",
+          "image": "",
+          "episodes": [
+            { "number": 1, "title": "", "driveLink": "", "image": "" }
+          ]
+        }
       ]
     }
   ]
