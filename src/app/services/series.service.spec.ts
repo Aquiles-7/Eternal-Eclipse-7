@@ -6,6 +6,7 @@ import {
   provideFakeSession,
   toFirestore,
 } from '../testing/fakes';
+import { FakeStore } from '../testing/fake-store';
 import { makeContent, makeSeries, makeSeriesData } from '../testing/series-data';
 import { AuthService } from './auth.service';
 import { ContentError } from './content-error';
@@ -539,5 +540,32 @@ describe('SeriesService with the series collection', () => {
     await TestBed.inject(AuthService).logout();
     expect(service.seriesList()).toEqual([]);
     expect(service.getSeries('mi-serie')).toBeUndefined();
+  });
+});
+
+describe('SeriesService.invalidate', () => {
+  it('reads everything again on the next load, keeping the content meanwhile', async () => {
+    const store = FakeStore.from(
+      makeContent([{ id: 'a', title: 'A', seasons: [{ number: 1, episodes: [1] }] }], 'Sitio'),
+    );
+    TestBed.configureTestingModule({ providers: provideFakeSession(store) });
+    const service = TestBed.inject(SeriesService);
+    await service.load();
+    await service.loadSeasons('a');
+    expect(service.getSeries('a')).toBeDefined();
+
+    store.touchCatalog({ title: 'Otro' });
+    service.invalidate();
+    // Seasons are forgotten; the catalog stays until the next load.
+    expect(service.getSeries('a')).toBeUndefined();
+    expect(service.siteTitle()).toBe('Sitio');
+
+    const loading = service.load();
+    expect(service.status()).toBe('ready');
+    expect(await loading).toBe(true);
+    expect(service.siteTitle()).toBe('Otro');
+    expect(store.loadCatalog).toHaveBeenCalledTimes(2);
+    expect(await service.load()).toBe(true);
+    expect(store.loadCatalog).toHaveBeenCalledTimes(2);
   });
 });
