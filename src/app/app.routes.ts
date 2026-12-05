@@ -85,7 +85,7 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/home/home').then((m) => m.Home),
       },
       {
-        // `series/:seriesId` (newest season) and `series/:seriesId/seasons/:seasonNumber`.
+        // `series/:seriesId` (lowest season) and `series/:seriesId/seasons/:seasonNumber`.
         matcher: seriesPageMatcher,
         title: seriesTitle,
         runGuardsAndResolvers: 'always',

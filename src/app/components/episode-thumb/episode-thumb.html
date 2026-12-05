@@ -3,14 +3,14 @@
   [routerLink]="link()"
   [attr.aria-label]="label()"
   [attr.aria-current]="current() ? 'page' : null"
-  class="group focus-ring block rounded-xl"
+  class="group focus-ring block rounded-xl relative transition-[translate,scale] duration-200 ease-out hover:z-10 focus-visible:z-10 motion-safe:hover:-translate-y-1.5 motion-safe:hover:scale-105 motion-safe:focus-visible:-translate-y-1.5 motion-safe:focus-visible:scale-105"
 >
   <span
-    class="relative block aspect-video overflow-hidden rounded-xl border shadow-lg shadow-black/40 transition-[border-color,transform] duration-200 group-hover:-translate-y-0.5 bg-deep"
+    class="relative block aspect-video overflow-hidden rounded-xl border bg-deep shadow-lg shadow-black/40 transition-[border-color,box-shadow] duration-200 ease-out group-hover:shadow-2xl group-hover:shadow-black/70 group-focus-visible:shadow-2xl group-focus-visible:shadow-black/70"
     [class]="
       current()
         ? 'border-accent ring-1 ring-accent'
-        : 'border-line group-hover:border-white/40 group-focus-visible:border-white/40'
+        : 'border-line group-hover:border-accent/60 group-focus-visible:border-accent/60'
     "
   >
     <app-media-image class="absolute inset-0" [src]="ep.image" [number]="ep.episodeNumber" />

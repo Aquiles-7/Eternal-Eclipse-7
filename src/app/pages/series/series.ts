@@ -16,7 +16,7 @@ import { NotFound } from '../not-found/not-found';
 /**
  * A series over its backdrop: title, synopsis and "Ver primer episodio" on the left, the list of
  * seasons on the right and the episodes of the selected season at the bottom. Serves both
- * `/series/:seriesId` (newest season) and `/series/:seriesId/seasons/:seasonNumber`.
+ * `/series/:seriesId` (season with the lowest number) and `/series/:seriesId/seasons/:seasonNumber`.
  */
 @Component({
   selector: 'app-series',
@@ -32,10 +32,10 @@ export class SeriesPage {
 
   protected readonly series = computed(() => this.content.getSeries(this.seriesId()));
 
-  /** Newest season first. */
-  protected readonly seasons = computed(() => [...(this.series()?.seasons ?? [])].reverse());
+  /** In ascending order (1, 2, 3…): top to bottom, or left to right on mobile. */
+  protected readonly seasons = computed(() => this.series()?.seasons ?? []);
 
-  /** The season in the URL, or the newest one; `undefined` for an unknown season. */
+  /** The season in the URL, or the lowest-numbered one; `undefined` for an unknown season. */
   protected readonly season = computed(() => {
     const param = this.seasonNumber();
     if (param === undefined) {

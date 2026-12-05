@@ -1,7 +1,11 @@
+<!--
+  The track's padding leaves room for a lifted, scaled card and its shadow (overflow-x: auto also
+  clips vertically); the negative margins keep the cards where they were.
+-->
 <div class="relative">
   <ul
     #track
-    class="no-scrollbar flex snap-x snap-mandatory scroll-px-1 gap-3 overflow-x-auto px-1 py-2 sm:gap-4"
+    class="no-scrollbar -mx-3 -mt-2 -mb-4 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pt-4 pb-6 sm:gap-4"
     [attr.aria-label]="label()"
     (scroll)="measure()"
   >

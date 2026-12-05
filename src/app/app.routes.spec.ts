@@ -149,6 +149,48 @@ describe('routes', () => {
       const dots = (page: HTMLElement) => [
         ...page.querySelectorAll<HTMLButtonElement>('[aria-label="Series destacadas"] button'),
       ];
+      const arrows = (page: HTMLElement) => [
+        ...page.querySelectorAll<HTMLButtonElement>(
+          'button[aria-label^="Serie anterior"], button[aria-label^="Serie siguiente"]',
+        ),
+      ];
+      const featuredTitle = (page: HTMLElement) =>
+        hero(page)?.querySelector('h2')?.textContent?.trim();
+
+      /** Presses a key on the "Ver ahora" button, inside the hero. */
+      function press(page: HTMLElement, key: string, init: KeyboardEventInit = {}): KeyboardEvent {
+        const event = new KeyboardEvent('keydown', {
+          key,
+          bubbles: true,
+          cancelable: true,
+          ...init,
+        });
+        link(page, 'Ver ahora')?.dispatchEvent(event);
+        harness.detectChanges();
+        return event;
+      }
+
+      /** jsdom has no PointerEvent: a plain event with the fields the hero reads. */
+      function pointer(
+        page: HTMLElement,
+        type: string,
+        x: number,
+        y: number,
+        pointerType = 'touch',
+      ) {
+        const event = Object.assign(new Event(type, { bubbles: true }), {
+          clientX: x,
+          clientY: y,
+          pointerType,
+        });
+        hero(page)?.querySelector('h2')?.dispatchEvent(event);
+      }
+
+      function swipe(page: HTMLElement, dx: number, dy: number, pointerType = 'touch'): void {
+        pointer(page, 'pointerdown', 200, 300, pointerType);
+        pointer(page, 'pointerup', 200 + dx, 300 + dy, pointerType);
+        harness.detectChanges();
+      }
 
       it('uses the site title for the tab and the page heading', async () => {
         const page = await navigate('/');
@@ -189,12 +231,106 @@ describe('routes', () => {
         expect(dots(page).map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
       });
 
-      it('has no dots with a single series', async () => {
+      it('has no dots, arrows or carousel with a single series', async () => {
         TestBed.resetTestingModule();
         configure(makeContent([{ seasons: [{ number: 1, episodes: [1] }] }]));
         const page = await navigate('/');
         expect(dots(page)).toHaveLength(0);
+        expect(arrows(page)).toHaveLength(0);
+        expect(hero(page)?.hasAttribute('aria-roledescription')).toBe(false);
+        // Keys and swipes do nothing either.
+        press(page, 'ArrowRight');
+        swipe(page, -120, 0);
+        expect(featuredTitle(page)).toBe('Serie');
         expect(link(page, 'Ver ahora')).toBeDefined();
+      });
+
+      describe('hero arrows, keys and swipe', () => {
+        const pressed = (page: HTMLElement) =>
+          dots(page).map((b) => b.getAttribute('aria-pressed'));
+
+        beforeEach(() => {
+          TestBed.resetTestingModule();
+          configure(
+            makeContent([
+              { id: 'a', title: 'Serie A', seasons: [{ number: 1, episodes: [1] }] },
+              { id: 'b', title: 'Serie B', seasons: [{ number: 1, episodes: [1] }] },
+              { id: 'c', title: 'Serie C', seasons: [{ number: 1, episodes: [1] }] },
+            ]),
+          );
+        });
+
+        it('has previous and next buttons named after their target series', async () => {
+          const page = await navigate('/');
+          expect(hero(page)?.getAttribute('aria-roledescription')).toBe('carrusel');
+          expect(arrows(page).map((b) => b.getAttribute('aria-label'))).toEqual([
+            'Serie anterior: Serie C',
+            'Serie siguiente: Serie B',
+          ]);
+          expect(arrows(page).every((b) => b.type === 'button')).toBe(true);
+        });
+
+        it('wraps around in both directions and keeps the dots in sync', async () => {
+          const page = await navigate('/');
+          const [previous, next] = arrows(page);
+          previous.click();
+          harness.detectChanges();
+          expect(featuredTitle(page)).toBe('Serie C');
+          expect(pressed(page)).toEqual(['false', 'false', 'true']);
+          expect(link(page, 'Ver ahora')?.getAttribute('href')).toBe(
+            '/series/c/seasons/1/episodes/1',
+          );
+
+          next.click();
+          harness.detectChanges();
+          expect(featuredTitle(page)).toBe('Serie A');
+          next.click();
+          next.click();
+          harness.detectChanges();
+          expect(featuredTitle(page)).toBe('Serie C');
+          expect(arrows(page)[1].getAttribute('aria-label')).toBe('Serie siguiente: Serie A');
+        });
+
+        it('responds to the left and right arrow keys', async () => {
+          const page = await navigate('/');
+          expect(press(page, 'ArrowRight').defaultPrevented).toBe(true);
+          expect(featuredTitle(page)).toBe('Serie B');
+          press(page, 'ArrowLeft');
+          press(page, 'ArrowLeft');
+          expect(featuredTitle(page)).toBe('Serie C');
+          // Other keys and modified arrows are left to the browser.
+          expect(press(page, 'Enter').defaultPrevented).toBe(false);
+          expect(press(page, 'ArrowRight', { altKey: true }).defaultPrevented).toBe(false);
+          expect(featuredTitle(page)).toBe('Serie C');
+        });
+
+        it('changes series with a horizontal touch swipe', async () => {
+          const page = await navigate('/');
+          swipe(page, -120, 10);
+          expect(featuredTitle(page)).toBe('Serie B');
+          swipe(page, 120, -10);
+          swipe(page, 120, 0);
+          expect(featuredTitle(page)).toBe('Serie C');
+        });
+
+        it.each([
+          ['too short', -30, 0, 'touch'],
+          ['mostly vertical', -80, 120, 'touch'],
+          ['made with a mouse', -200, 0, 'mouse'],
+        ])('ignores a swipe %s', async (_, dx, dy, pointerType) => {
+          const page = await navigate('/');
+          swipe(page, dx, dy, pointerType);
+          expect(featuredTitle(page)).toBe('Serie A');
+        });
+
+        it('ignores a gesture the browser cancelled (e.g. a scroll)', async () => {
+          const page = await navigate('/');
+          pointer(page, 'pointerdown', 200, 300);
+          pointer(page, 'pointercancel', 200, 300);
+          pointer(page, 'pointerup', 50, 300);
+          harness.detectChanges();
+          expect(featuredTitle(page)).toBe('Serie A');
+        });
       });
 
       it('lists every series in the "Series" row', async () => {
@@ -250,14 +386,42 @@ describe('routes', () => {
         expect(page.textContent).not.toContain('Último episodio');
       });
 
-      it('lists the seasons newest first, with the newest selected', async () => {
+      it('lists the seasons in ascending order, with season 1 selected', async () => {
         const page = await navigate(SERIES);
         expect(seasonLinks(page).map((a) => a.getAttribute('href'))).toEqual([
-          `${SERIES}/seasons/2`,
           `${SERIES}/seasons/1`,
+          `${SERIES}/seasons/2`,
         ]);
-        expect(currentSeason(page)).toBe('El regreso');
-        expect(hrefs(page, 'app-episode-thumb a')).toEqual([`${SERIES}/seasons/2/episodes/1`]);
+        expect(currentSeason(page)).toBe('Temporada 1');
+        expect(hrefs(page, 'app-episode-thumb a')).toEqual([
+          `${SERIES}/seasons/1/episodes/1`,
+          `${SERIES}/seasons/1/episodes/2`,
+        ]);
+        expect(tabTitle()).toBe('Mi Serie');
+      });
+
+      it('sorts seasons numerically and selects the lowest one', async () => {
+        TestBed.resetTestingModule();
+        configure(
+          makeContent([
+            {
+              seasons: [
+                { number: 10, episodes: [1] },
+                { number: 2, episodes: [1] },
+                { number: 1 },
+                { number: 3, episodes: [1] },
+              ],
+            },
+          ]),
+        );
+        const page = await navigate('/series/serie');
+        // Season 1 has no episodes, so season 2 is the lowest one shown.
+        expect(seasonLinks(page).map((a) => a.textContent?.trim())).toEqual([
+          'Temporada 2',
+          'Temporada 3',
+          'Temporada 10',
+        ]);
+        expect(currentSeason(page)).toBe('Temporada 2');
       });
 
       it('shows the episodes of the season in the URL, sorted and labelled "EP n"', async () => {
@@ -288,7 +452,7 @@ describe('routes', () => {
         const before = harness.routeDebugElement?.componentInstance;
         const page = await navigate(`${SERIES}/seasons/1`);
         expect(harness.routeDebugElement?.componentInstance).toBe(before);
-        const other = seasonLinks(page)[0];
+        const other = seasonLinks(page)[1];
         expect(other.getAttribute('scroll')).toBe('manual');
         other.click();
         await vi.waitFor(() => expect(currentUrl()).toBe(`${SERIES}/seasons/2`));
