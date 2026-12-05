@@ -1,0 +1,129 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-night: #0b1220;
+  --color-deep: #111a2e;
+  --color-glass: rgb(255 255 255 / 0.06);
+  --color-line: rgb(255 255 255 / 0.12);
+  --color-text: #e8eefc;
+  --color-muted: #9aa8c7;
+  --color-accent: #38bdf8;
+
+  --font-sans: 'Nunito', ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    min-height: 100svh;
+    background-color: var(--color-night);
+    color: var(--color-text);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Blurred colour blobs fixed behind the content. */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: -10%;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(40% 35% at 15% 10%, rgb(99 102 241 / 0.35), transparent 70%),
+      radial-gradient(35% 30% at 85% 20%, rgb(56 189 248 / 0.25), transparent 70%),
+      radial-gradient(45% 40% at 70% 90%, rgb(139 92 246 / 0.25), transparent 70%),
+      radial-gradient(40% 35% at 10% 85%, rgb(14 165 233 / 0.18), transparent 70%);
+    filter: blur(60px);
+  }
+
+  ::selection {
+    background-color: var(--color-accent);
+    color: var(--color-night);
+  }
+}
+
+/* Visible keyboard focus for links and controls. */
+@utility focus-ring {
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 3px;
+  }
+}
+
+/* Translucent frosted panel. */
+@utility glass {
+  background-color: var(--color-glass);
+  border: 1px solid var(--color-line);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    background-color: rgb(17 26 46 / 0.9);
+  }
+}
+
+@utility btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  border-radius: 9999px;
+  padding: 0.625rem 1.5rem;
+  font-weight: 700;
+  line-height: 1;
+  transition:
+    background-color 150ms,
+    border-color 150ms,
+    color 150ms,
+    transform 150ms;
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 3px;
+  }
+
+  &:active {
+    transform: scale(0.97);
+  }
+}
+
+/* Main call to action: light blue fill with dark text. */
+@utility btn-primary {
+  background-color: var(--color-accent);
+  color: var(--color-night);
+
+  &:hover {
+    background-color: #7dd3fc;
+  }
+}
+
+/* Secondary action: glass with a border. */
+@utility btn-secondary {
+  background-color: var(--color-glass);
+  border: 1px solid var(--color-line);
+  color: var(--color-text);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+
+  &:hover {
+    border-color: var(--color-accent);
+    color: #fff;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

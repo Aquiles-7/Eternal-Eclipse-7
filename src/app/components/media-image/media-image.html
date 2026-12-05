@@ -1,0 +1,30 @@
+@if (showImage()) {
+  <img
+    class="size-full object-cover"
+    [src]="src()"
+    [alt]="alt()"
+    [attr.loading]="eager() ? 'eager' : 'lazy'"
+    decoding="async"
+    (error)="failed.set(true)"
+  />
+} @else {
+  <div
+    data-fallback
+    class="flex size-full items-center justify-center"
+    [style.background-image]="
+      'linear-gradient(150deg, hsl(' +
+      hue() +
+      ' 70% 32%), hsl(' +
+      (hue() + 40) +
+      ' 60% 16%) 70%, #0b1220)'
+    "
+    [attr.role]="alt() ? 'img' : null"
+    [attr.aria-label]="alt() || null"
+  >
+    <span
+      aria-hidden="true"
+      class="text-[45cqmin] leading-none font-extrabold text-white/25 tabular-nums"
+      >{{ number() }}</span
+    >
+  </div>
+}

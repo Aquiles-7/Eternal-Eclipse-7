@@ -1,0 +1,39 @@
+import { Component, inject, signal } from '@angular/core';
+import { Router, RouterOutlet } from '@angular/router';
+import { AuthService } from '../../services/auth.service';
+import { SeriesService } from '../../services/series.service';
+
+/** Layout of every signed-in screen: sign-out button, then the content or its loading error. */
+@Component({
+  selector: 'app-shell',
+  imports: [RouterOutlet],
+  templateUrl: './shell.html',
+})
+export class Shell {
+  private readonly auth = inject(AuthService);
+  private readonly series = inject(SeriesService);
+  private readonly router = inject(Router);
+
+  protected readonly status = this.series.status;
+  protected readonly error = this.series.error;
+  protected readonly signingOut = signal(false);
+
+  protected async retry(): Promise<void> {
+    if (await this.series.load()) {
+      // Re-resolve the tab title now that the content is there.
+      await this.router.navigateByUrl(this.router.url, { onSameUrlNavigation: 'reload' });
+    }
+  }
+
+  protected async logout(): Promise<void> {
+    this.signingOut.set(true);
+    try {
+      // Signing out clears the content and sends the app to the login page.
+      await this.auth.logout();
+    } catch (error) {
+      console.error(error);
+    } finally {
+      this.signingOut.set(false);
+    }
+  }
+}

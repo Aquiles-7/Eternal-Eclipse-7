@@ -1,0 +1,22 @@
+<div
+  class="aspect-video w-full overflow-hidden rounded-2xl border border-line bg-deep shadow-2xl shadow-black/50 sm:rounded-3xl"
+>
+  @if (embedUrl(); as url) {
+    <iframe
+      class="size-full"
+      [src]="url"
+      [title]="'Reproductor: ' + title()"
+      allow="autoplay; fullscreen"
+      allowfullscreen
+    ></iframe>
+  } @else {
+    <div
+      class="flex size-full flex-col items-center justify-center gap-2 bg-linear-150 from-deep to-night p-6 text-center"
+    >
+      <p role="status" class="text-xl font-extrabold text-white sm:text-3xl">
+        Episodio no disponible
+      </p>
+      <p class="text-sm text-muted sm:text-base">Este episodio todavía no tiene video.</p>
+    </div>
+  }
+</div>

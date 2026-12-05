@@ -1,0 +1,45 @@
+<main class="flex min-h-svh items-center justify-center px-4">
+  <form
+    class="glass flex w-full max-w-sm flex-col gap-5 rounded-3xl px-6 py-10 sm:px-10"
+    novalidate
+    (submit)="submit($event)"
+  >
+    <h1 class="text-center text-3xl font-extrabold text-white">Iniciar sesión</h1>
+
+    <label class="flex flex-col gap-1.5">
+      <span class="text-sm font-semibold text-muted">Correo</span>
+      <input
+        type="email"
+        name="email"
+        autocomplete="username"
+        required
+        class="focus-ring rounded-xl border border-line bg-deep/70 px-4 py-2.5 text-text"
+        [value]="email()"
+        [disabled]="submitting()"
+        (input)="update('email', $event)"
+      />
+    </label>
+
+    <label class="flex flex-col gap-1.5">
+      <span class="text-sm font-semibold text-muted">Contraseña</span>
+      <input
+        type="password"
+        name="password"
+        autocomplete="current-password"
+        required
+        class="focus-ring rounded-xl border border-line bg-deep/70 px-4 py-2.5 text-text"
+        [value]="password()"
+        [disabled]="submitting()"
+        (input)="update('password', $event)"
+      />
+    </label>
+
+    @if (error()) {
+      <p role="alert" class="text-center text-sm font-semibold text-red-300">{{ error() }}</p>
+    }
+
+    <button type="submit" class="btn btn-primary" [disabled]="submitting()">
+      {{ submitting() ? 'Ingresando…' : 'Ingresar' }}
+    </button>
+  </form>
+</main>

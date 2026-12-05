@@ -1,0 +1,19 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Series content (field "data" holds the JSON). Read only by signed-in users listed in
+    // allowedUsers/{uid}. Nobody writes from the client: edit it in the Firebase console.
+    match /content/series {
+      allow read: if request.auth != null
+        && exists(/databases/$(database)/documents/allowedUsers/$(request.auth.uid));
+      allow write: if false;
+    }
+
+    // Everything else, allowedUsers included, is denied. Rules without a match deny by default;
+    // this makes it explicit.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

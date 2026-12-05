@@ -1,0 +1,28 @@
+<div class="mx-auto flex max-w-7xl justify-end px-4 pt-4 sm:px-6">
+  <button
+    type="button"
+    class="btn btn-secondary min-h-9 px-4 py-2 text-sm"
+    [disabled]="signingOut()"
+    (click)="logout()"
+  >
+    Cerrar sesión
+  </button>
+</div>
+
+@switch (status()) {
+  @case ('ready') {
+    <router-outlet />
+  }
+  @case ('error') {
+    <main class="flex min-h-[70svh] items-center justify-center px-4">
+      <div
+        role="alert"
+        class="glass flex max-w-md flex-col items-center rounded-3xl px-8 py-12 text-center sm:px-14"
+      >
+        <h1 class="text-2xl font-extrabold text-white">No se pudo cargar el contenido</h1>
+        <p class="mt-2 text-muted">{{ error() }}</p>
+        <button type="button" class="btn btn-primary mt-8" (click)="retry()">Reintentar</button>
+      </div>
+    </main>
+  }
+}
