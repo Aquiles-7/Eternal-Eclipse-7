@@ -7,6 +7,7 @@ import { ContentError } from './content-error';
 import {
   SERIES_SOURCE,
   SeriesService,
+  adjacentEpisodes,
   buildSeasons,
   buildSeries,
   episodeCode,
@@ -85,6 +86,39 @@ describe('buildSeries', () => {
     const [built] = buildSeries(series);
     expect(built.firstEpisode.code).toBe('S02E04');
     expect(built.latestEpisode.code).toBe('S03E07');
+  });
+});
+
+describe('adjacentEpisodes', () => {
+  const [series] = buildSeries(
+    makeContent([
+      {
+        seasons: [
+          { number: 3, episodes: [1] },
+          { number: 1, episodes: [2, 1] },
+          { number: 2, title: 'Vacía' },
+        ],
+      },
+    ]).series,
+  );
+  const codes = (seasonNumber: number, episodeNumber: number) => {
+    const { previous, next } = adjacentEpisodes(series, { seasonNumber, episodeNumber });
+    return [previous?.code, next?.code];
+  };
+
+  it('follows season and episode order', () => {
+    expect(codes(1, 1)).toEqual([undefined, 'S01E02']);
+  });
+
+  it('crosses season boundaries, skipping seasons without episodes', () => {
+    expect(codes(1, 2)).toEqual(['S01E01', 'S03E01']);
+    expect(codes(3, 1)).toEqual(['S01E02', undefined]);
+  });
+
+  it('has no neighbours for a single episode or an unknown one', () => {
+    const [single] = buildSeries(makeContent([{ seasons: [{ number: 1, episodes: [1] }] }]).series);
+    expect(adjacentEpisodes(single, { seasonNumber: 1, episodeNumber: 1 })).toEqual({});
+    expect(adjacentEpisodes(series, { seasonNumber: 2, episodeNumber: 1 })).toEqual({});
   });
 });
 
