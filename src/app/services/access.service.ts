@@ -1,6 +1,7 @@
 import { Injectable, InjectionToken, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AuthService } from './auth.service';
+import { ContentCache } from './content-cache';
 
 /** Reads the user's own `allowedUsers/{uid}` fields (`undefined` when it does not exist). */
 export interface AccessSource {
@@ -22,12 +23,14 @@ export function isAdminDoc(data: unknown): boolean {
 
 /**
  * Whether the signed-in user is an administrator. Only decides what the app shows: the real
- * protection is `firestore.rules`, which checks the same field on every write.
+ * protection is `firestore.rules`, which checks the same field on every write. Kept only in
+ * memory for the session (never in storage), read again after a reload.
  */
 @Injectable({ providedIn: 'root' })
 export class AccessService {
   private readonly auth = inject(AuthService);
   private readonly source = inject(ACCESS_SOURCE);
+  private readonly cache = inject(ContentCache);
 
   /** `undefined` until known for the current user. */
   private readonly admin = signal<boolean | undefined>(undefined);
@@ -61,9 +64,16 @@ export class AccessService {
     let admin: boolean | undefined;
     if (user) {
       try {
-        admin = isAdminDoc(await this.source.loadAccess(user.uid));
+        const data = await this.source.loadAccess(user.uid);
+        if (data === undefined) {
+          // Access was revoked: drop the cached content, so a reload reads Firestore (denied).
+          this.cache.clear();
+        }
+        admin = isAdminDoc(data);
       } catch (error) {
-        // Not cached: the next check tries again.
+        // Never cached: the next check tries again. Without permission, the cached content of
+        // the public pages goes too.
+        this.cache.clearIfDenied(error);
         console.error(error);
       }
     }

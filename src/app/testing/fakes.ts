@@ -4,6 +4,7 @@ import { SeriesData } from '../models/series.model';
 import { ACCESS_SOURCE, AccessSource } from '../services/access.service';
 import { ADMIN_BACKEND, AdminBackend } from '../services/admin.service';
 import { AUTH_BACKEND, AuthBackend, AuthUser } from '../services/auth.service';
+import { CONTENT_STORAGE } from '../services/content-cache';
 import { RawDoc, countEpisodes } from '../services/series-content';
 import { CatalogSnapshot, SERIES_SOURCE, SeriesSource } from '../services/series.service';
 
@@ -119,10 +120,45 @@ export function fakeAccess(data: unknown = {}): AccessSource {
   return { loadAccess: vi.fn(async () => data) };
 }
 
+/**
+ * In-memory `Storage`, so tests never share the browser's `sessionStorage`. `failWrites`
+ * makes `setItem` throw like a full storage.
+ */
+export class MemoryStorage implements Storage {
+  private readonly items = new Map<string, string>();
+  failWrites = false;
+
+  get length(): number {
+    return this.items.size;
+  }
+
+  key(index: number): string | null {
+    return [...this.items.keys()][index] ?? null;
+  }
+
+  getItem(key: string): string | null {
+    return this.items.get(key) ?? null;
+  }
+
+  setItem(key: string, value: string): void {
+    if (this.failWrites) {
+      throw new DOMException('Storage is full', 'QuotaExceededError');
+    }
+    this.items.set(key, String(value));
+  }
+
+  removeItem(key: string): void {
+    this.items.delete(key);
+  }
+
+  clear(): void {
+    this.items.clear();
+  }
+}
+
 /** Admin writes that must not happen in a test that does not expect them. */
 const NO_ADMIN_BACKEND = new Proxy({} as AdminBackend, {
-  get: (_target, name) => () =>
-    Promise.reject(new Error(`Unexpected admin call: ${String(name)}`)),
+  get: (_target, name) => () => Promise.reject(new Error(`Unexpected admin call: ${String(name)}`)),
 });
 
 export interface FakeSessionOptions {
@@ -130,6 +166,8 @@ export interface FakeSessionOptions {
   access?: unknown;
   /** Admin backend; by default the content source when it implements it (`FakeStore`). */
   adminBackend?: AdminBackend;
+  /** Storage of the content cache: a new empty `MemoryStorage` by default; `null` for none. */
+  storage?: Storage | null;
 }
 
 /** Providers for a signed-in (or signed-out) session with the given content. */
@@ -147,5 +185,9 @@ export function provideFakeSession(
     { provide: SERIES_SOURCE, useValue: source },
     { provide: ACCESS_SOURCE, useValue: fakeAccess(options.access ?? {}) },
     { provide: ADMIN_BACKEND, useValue: adminBackend },
+    {
+      provide: CONTENT_STORAGE,
+      useValue: options.storage === undefined ? new MemoryStorage() : options.storage,
+    },
   ];
 }

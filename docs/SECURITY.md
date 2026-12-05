@@ -12,7 +12,7 @@ Severidades: **Alta**, **Media**, **Baja**, **Info**. Estados: **Corregido** (en
 | S-02 | Videos de Drive accesibles con el enlace | Alta | Abierto |
 | S-03 | Reglas de Firestore no desplegadas por el workflow | Alta | Verificar |
 | S-04 | Reglas de Firestore (modelo nuevo, con tests en el emulador) | Info | OK |
-| S-05 | Guard, cierre de sesión y datos en memoria | Info | OK |
+| S-05 | Guard, cierre de sesión y datos del contenido | Info | OK |
 | S-06 | La sesión persiste al cerrar el navegador | Baja | Abierto |
 | S-07 | XSS: `bypassSecurityTrustResourceUrl` y URLs de Firestore | Info | OK |
 | S-08 | Imágenes desde cualquier dominio `https://` | Baja | Aceptado |
@@ -27,6 +27,7 @@ Severidades: **Alta**, **Media**, **Baja**, **Info**. Estados: **Corregido** (en
 | S-17 | Permisos de la cuenta de servicio de despliegue | Media | Verificar |
 | S-18 | `actions/checkout@v4` corre sobre Node 20 (deprecado) | Info | Abierto |
 | S-19 | Los administradores escriben el contenido desde el cliente | Media | Aceptado |
+| S-20 | Contenido en `sessionStorage` durante 10 minutos | Baja | Aceptado |
 
 ## Hallazgos
 
@@ -69,12 +70,12 @@ Las reglas no pueden revisar cada elemento de `episodes`: la app los valida al l
 
 Probadas con el emulador (`npm run test:rules`, `tests/rules/firestore.rules.spec.ts`, 86 casos): sin sesión, fuera de `allowedUsers`, sin `admin`, con `admin: "true"`, administrador válido y datos inválidos. Se verificó que los tests fallan si se afloja `isAdmin()`, el `get` de `allowedUsers` o el límite de episodios.
 
-### S-05. Guard, cierre de sesión y datos en memoria (Info, OK)
+### S-05. Guard, cierre de sesión y datos del contenido (Info, OK)
 
 - `authGuard` protege todas las rutas salvo `/login` y se vuelve a ejecutar en cada navegación (`runGuardsAndResolvers: 'always'`).
 - Sin sesión no se pide el contenido. El redirect después del login solo acepta rutas internas (no `//...`, `/\...` ni URLs absolutas).
-- Al cerrar sesión, o si la sesión se pierde o cambia de usuario, `SeriesService.clear()` borra el contenido y se vuelve a `/login`. Una carga en curso que termina después se descarta. Si `signOut` falla, la sesión local igual se cierra.
-- Firestore usa caché en memoria con recolección inmediata y lectura desde el servidor: el contenido no queda guardado en el dispositivo.
+- Al cerrar sesión, o si la sesión se pierde o cambia de usuario, `SeriesService.clear()` borra el contenido (en memoria y en `sessionStorage`) y se vuelve a `/login`. Una carga en curso que termina después se descarta. Si `signOut` falla, la sesión local igual se cierra.
+- Firestore usa caché en memoria con recolección inmediata y lectura desde el servidor. El contenido queda en el dispositivo solo en la caché de sesión de la app (S-20).
 - Los mensajes de error del login no distinguen si el correo existe.
 - Límite: el contenido descargado se puede ver con las herramientas del navegador mientras la sesión está abierta. Es inevitable en una app web.
 
@@ -113,6 +114,7 @@ Antes solo había `Cache-Control` y la HSTS que agrega Firebase. Ahora `firebase
 - Verificado: se sirvió el build con estas cabeceras y se abrió en Chrome headless. La ruta protegida lleva al login y no hubo violaciones de CSP. Un control con `script-src 'none'` sí registró la violación, así que la prueba las detecta.
 - Falta verificar en la vista previa del PR: iniciar sesión, cargar el contenido y reproducir un video. Esas llamadas no se pudieron probar sin credenciales.
 - Si se activa reCAPTCHA, App Check u otro proveedor de login, hay que ampliar la CSP.
+- Caché: `no-cache` antes se aplicaba solo a `/index.html`, pero Hosting elige las cabeceras por la ruta pedida, así que `/` y las rutas de la app (reescritas a `index.html`) no lo recibían. Después de un despliegue, el navegador podía usar un `index.html` viejo que pide archivos con hash que ya no existen, y la página quedaba en blanco. Ahora `no-cache` va en todas las rutas y los assets con hash siguen con `public, max-age=31536000, immutable` (regla posterior). La CSP y las demás cabeceras no cambiaron. Verificar en la vista previa con `curl -I` sobre `/`, una ruta de la app y un `main-*.js` (el emulador de Hosting no aplica las cabeceras de `firebase.json`).
 
 ### S-10. Script inline del CSS crítico (Baja, Corregido)
 
@@ -166,6 +168,18 @@ Con el modelo de `docs/ADMIN_SPEC.md`, un usuario con `admin: true` puede crear,
 El panel (`/admin`) está implementado. Solo se ve con `admin == true` (`adminGuard`), pero eso es comodidad: lo que protege son las reglas. Las escrituras reales del panel (`src/app/firebase/firestore-writes.ts`) se prueban en el emulador contra `firestore.rules` (`tests/rules/admin-writes.spec.ts`): control de cambios, contadores, importación (rechazada si la colección no está vacía o si el contenido es inválido, sin escribir nada) y escrituras denegadas para quien no es administrador o tiene `admin: "true"`.
 
 Mitigaciones: las reglas validan cada documento (S-04); `admin` solo se cambia desde la consola; nadie escribe `allowedUsers` ni `content/series` desde el cliente; pocos administradores, con contraseñas fuertes; exportar el catálogo ("Exportar" en el panel) antes de cambios grandes; borrar una serie pide escribir su `id`. La vista previa de cada pull request usa el mismo Firestore que producción: lo que se guarda desde ahí cambia el sitio real.
+
+### S-20. Contenido en `sessionStorage` durante 10 minutos (Baja, Aceptado)
+
+Para que recargar la página no vuelva a leer Firestore, `ContentCache` guarda el contenido (títulos, imágenes y enlaces de Drive) en `sessionStorage` hasta 10 minutos. Detalle en `docs/SPEC.md`, "Caché del contenido".
+
+Riesgos:
+
+- Cualquier script del sitio puede leer `sessionStorage`. Es el mismo contenido que ya está en memoria; la CSP (S-09) y la ausencia de HTML sin sanear (S-07) limitan el XSS.
+- Algunos navegadores guardan `sessionStorage` en disco para restaurar pestañas. En un equipo compartido, otra persona podría ver el contenido hasta que venza o se cierre la pestaña.
+- Si se quita el acceso a alguien que tiene la pestaña abierta, una recarga puede mostrar el contenido cacheado hasta 10 minutos. Lo acota `AccessService`, que lee `allowedUsers/{uid}` en cada carga de la app y borra la caché si ya no existe; la recarga siguiente lee Firestore y recibe "sin permiso". Para cortar el acceso de inmediato, además deshabilitar el usuario en Authentication.
+
+Mitigaciones: solo `sessionStorage` (nunca `localStorage` ni IndexedDB), por pestaña; entradas atadas al uid, usadas solo después de que Firebase Auth confirma a ese usuario; vencen a los 10 minutos; se validan con los mismos parsers que los datos de Firestore; se borran al cerrar o perder la sesión, ante cualquier `permission-denied` y después de cada escritura del panel. El flag `admin` no se cachea, y el panel lee siempre de Firestore.
 
 ## Revisión manual en las consolas
 
