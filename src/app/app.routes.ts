@@ -1,6 +1,13 @@
 import { inject } from '@angular/core';
 import { ActivatedRouteSnapshot, ResolveFn, Routes, UrlMatcher, UrlSegment } from '@angular/router';
-import { LOGIN_PATH, authGuard, guestGuard, seasonsGuard } from './auth.guards';
+import {
+  ADMIN_PATH,
+  LOGIN_PATH,
+  adminGuard,
+  authGuard,
+  guestGuard,
+  seasonsGuard,
+} from './auth.guards';
 import { SeriesService } from './services/series.service';
 
 export const NOT_FOUND_TITLE = 'Página no encontrada';
@@ -98,6 +105,13 @@ export const routes: Routes = [
         title: episodeTitle,
         runGuardsAndResolvers: 'always',
         loadComponent: () => import('./pages/episode/episode').then((m) => m.EpisodePage),
+      },
+      {
+        // Admin panel: authGuard (parent) and adminGuard, loaded only when opened.
+        path: ADMIN_PATH,
+        canActivate: [adminGuard],
+        runGuardsAndResolvers: 'always',
+        loadChildren: () => import('./pages/admin/admin.routes').then((m) => m.adminRoutes),
       },
       {
         path: '**',

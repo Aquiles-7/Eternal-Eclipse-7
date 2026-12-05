@@ -36,7 +36,7 @@ El diseño completo y las tareas pendientes están en `docs/SPEC.md`. Leelo ante
 La auditoría, los hallazgos abiertos y la lista de revisión en las consolas están en `docs/SECURITY.md`.
 
 - El contenido no va en el código ni en el bundle. Vive en Firestore: `settings/catalog` (nombre del sitio), `series/{seriesId}` y `series/{seriesId}/seasons/{number}` (ver `docs/SPEC.md`, "Modelo nuevo"). Mientras la colección `series` esté vacía (o no se pueda leer porque las reglas nuevas no están desplegadas), la app lee el documento viejo `content/series`, campo `data` (texto con el JSON de todas las series). No quitar ese respaldo hasta que el contenido esté importado. La app lee después del login, valida todo y lo guarda solo en memoria; al cerrar sesión lo borra.
-- `src/app/firebase/firebase-backend.ts` es el único archivo que usa el SDK de Firebase y se carga de forma diferida. Los tests usan dobles (`src/app/testing/fakes.ts`) y nunca llaman a Firebase.
+- Solo los archivos de `src/app/firebase/` usan el SDK de Firebase: `firebase-backend.ts` (lecturas, punto de entrada, carga diferida) y `firestore-writes.ts` (escrituras del panel, que solo importa `firebase-backend.ts`). Los tests usan dobles (`src/app/testing/fakes.ts`) y nunca llaman a Firebase.
 - `src/app/firebase/firebase.config.ts` tiene el `firebaseConfig` de la app web (identifica el proyecto, no es secreto). Nunca escribir contraseñas, tokens ni claves de servicio en el código.
 - Login solo con correo y contraseña en `/login`, sin registro. Las cuentas se crean en la consola de Firebase, con "Enable create (sign-up)" desactivado en Authentication > Settings > User actions. Todas las demás rutas pasan por `authGuard`.
 - `firestore.rules`: `settings/catalog`, `series` y sus `seasons` se leen solo con sesión iniciada y si existe `allowedUsers/{uid}`, y se escriben solo si además `admin == true` (booleano) y los datos son válidos. Cada usuario puede leer solo su propio `allowedUsers/{uid}`; nadie lo escribe. `content/series` se lee igual y nadie lo escribe. Todo lo demás está denegado. No aflojar estas reglas; cualquier cambio va con tests en `tests/rules/` (`npm run test:rules`). Los límites de las reglas son los de `DOC_LIMITS` en `series-content.ts`.
@@ -69,7 +69,9 @@ Para que sea administrador (panel de `docs/ADMIN_SPEC.md`), agregar en ese docum
 
 ## Cómo agregar contenido
 
-Mientras la colección `series` esté vacía, el contenido sigue en `content/series` y se edita así. Cuando se importe al modelo nuevo (panel, segundo pull request), se editará desde el panel. **No crear documentos en `series` a mano:** con uno solo, la app deja de leer `content/series` y muestra solo lo que haya en la colección.
+Una vez importado el contenido (en `/admin`, "Revisar importación" y "Confirmar importación", que copia `content/series` a la colección `series` cuando está vacía), se edita desde el panel `/admin`: nombre del sitio, series y temporadas con sus episodios. Antes de cambios grandes, "Exportar" descarga un respaldo en el formato de `content/series`.
+
+Mientras la colección `series` esté vacía, el contenido sigue en `content/series` y se edita así. **No crear documentos en `series` a mano:** con uno solo, la app deja de leer `content/series` y muestra solo lo que haya en la colección.
 
 1. Subir el video a Drive y compartirlo como "Cualquier persona con el enlace", con rol Lector.
 2. Copiar el valor actual del campo `data` de `content/series` en la consola de Firestore a un editor.

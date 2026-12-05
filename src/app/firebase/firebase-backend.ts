@@ -1,5 +1,6 @@
 /**
- * The only module that talks to Firebase. It is loaded lazily (dynamic `import()`), so the
+ * The only module that initializes and talks to Firebase (with `firestore-writes.ts`, which it
+ * binds to this instance). It is loaded lazily (dynamic `import()`), so the
  * Firebase SDK stays out of the initial bundle and tests never load it.
  */
 import { FirebaseError, initializeApp } from 'firebase/app';
@@ -26,9 +27,11 @@ import {
 } from 'firebase/firestore';
 import { ContentError } from '../services/content-error';
 import type { AuthUser } from '../services/auth.service';
+import type { ImportPlan, SeasonEntry, SeriesCounts, SeriesFields } from '../models/series.model';
 import type { RawDoc } from '../services/series-content';
 import type { CatalogSnapshot } from '../services/series.service';
 import { firebaseConfig } from './firebase.config';
+import * as writes from './firestore-writes';
 
 const app = initializeApp(firebaseConfig);
 // Same persistence as getAuth(), but without the popup/redirect resolver: email and password
@@ -136,3 +139,44 @@ export function loadSeasons(seriesId: string): Promise<RawDoc[]> {
     ),
   );
 }
+
+/** Fields of the user's own `allowedUsers/{uid}` (`undefined` when it does not exist). */
+export function loadAccess(uid: string): Promise<unknown> {
+  return read(`allowedUsers/${uid}`, async () => {
+    const snapshot = await getDocFromServer(doc(firestore, 'allowedUsers', uid));
+    return snapshot.exists() ? plainData(snapshot) : undefined;
+  });
+}
+
+/** One `series/{id}` document (`undefined` when it does not exist), always from the server. */
+export function loadSeriesDoc(id: string): Promise<RawDoc | undefined> {
+  return read(`${SERIES_COLLECTION}/${id}`, async () => {
+    const snapshot = await getDocFromServer(doc(firestore, SERIES_COLLECTION, id));
+    return snapshot.exists() ? { id, data: plainData(snapshot) } : undefined;
+  });
+}
+
+// Admin writes (see firestore-writes.ts), bound to the app's Firestore instance.
+
+export const saveCatalog = (title: string, expected: number | null) =>
+  writes.saveCatalog(firestore, title, expected);
+export const createSeries = (id: string, fields: SeriesFields) =>
+  writes.createSeries(firestore, id, fields);
+export const updateSeries = (id: string, fields: SeriesFields, expected: number) =>
+  writes.updateSeries(firestore, id, fields, expected);
+export const saveSeason = (
+  seriesId: string,
+  season: SeasonEntry,
+  counts: SeriesCounts,
+  expected: number,
+  isNew: boolean,
+) => writes.saveSeason(firestore, seriesId, season, counts, expected, isNew);
+export const deleteSeason = (
+  seriesId: string,
+  seasonId: string,
+  counts: SeriesCounts,
+  expected: number,
+) => writes.deleteSeason(firestore, seriesId, seasonId, counts, expected);
+export const deleteSeries = (id: string, seasonIds: readonly string[], expected: number) =>
+  writes.deleteSeries(firestore, id, seasonIds, expected);
+export const importCatalog = (plan: ImportPlan) => writes.importCatalog(firestore, plan);

@@ -1,0 +1,254 @@
+<main class="mx-auto flex max-w-5xl flex-col gap-8 px-4 py-8 sm:px-8 lg:py-12">
+  <div>
+    <a routerLink="/admin" class="focus-ring rounded text-sm font-bold text-muted hover:text-white">
+      ← Administrar
+    </a>
+    <h1 class="mt-2 font-display text-3xl font-bold tracking-wide text-white uppercase sm:text-4xl">
+      {{ isNew() ? 'Nueva serie' : value().title || id() }}
+    </h1>
+  </div>
+
+  @if (notice()) {
+    <p role="alert" class="panel rounded-xl border-accent/60 px-4 py-3 text-white">
+      {{ notice() }}
+    </p>
+  }
+
+  @switch (loadState()) {
+    @case ('loading') {
+      <p role="status" class="text-muted">Cargando la serie…</p>
+    }
+    @case ('missing') {
+      <div class="panel rounded-2xl p-6">
+        <p class="text-white">No existe la serie "{{ id() }}".</p>
+        <a routerLink="/admin" class="btn btn-secondary mt-4">Volver a Administrar</a>
+      </div>
+    }
+    @case ('error') {
+      <div role="alert" class="panel rounded-2xl p-6">
+        <p class="text-white">No se pudo cargar la serie. Revisá tu conexión e intentá de nuevo.</p>
+        <button type="button" class="btn btn-primary mt-4" (click)="retry()">Reintentar</button>
+      </div>
+    }
+    @case ('ready') {
+      @if (series()?.problems?.length) {
+        <div role="alert" class="rounded-xl border border-accent/60 p-4 text-sm">
+          <p class="font-bold text-accent-strong">El documento guardado es inválido:</p>
+          <ul class="mt-1 list-disc pl-5 text-muted">
+            @for (problem of series()!.problems; track $index) {
+              <li>{{ problem }}</li>
+            }
+          </ul>
+        </div>
+      }
+
+      <form
+        aria-labelledby="series-data-title"
+        class="panel flex flex-col gap-4 rounded-2xl p-5 sm:p-6"
+        [formGroup]="form"
+        (ngSubmit)="saveSeries()"
+      >
+        <h2 id="series-data-title" class="text-lg font-extrabold text-white">Datos de la serie</h2>
+
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label class="field-label" for="series-id">Id (va en la URL)</label>
+            <input
+              id="series-id"
+              type="text"
+              formControlName="id"
+              placeholder="mi-serie"
+              autocomplete="off"
+              class="field"
+              [attr.aria-invalid]="form.controls.id.touched && form.controls.id.invalid"
+              aria-describedby="series-id-error series-id-help"
+            />
+            <p id="series-id-error" class="field-error empty:hidden">
+              {{ fieldError(form.controls.id) }}
+            </p>
+            <p id="series-id-help" class="mt-1 text-xs text-muted">
+              {{ isNew() ? 'No se puede cambiar después.' : 'No se puede cambiar.' }}
+            </p>
+          </div>
+          <div>
+            <label class="field-label" for="series-title">Título</label>
+            <input
+              id="series-title"
+              type="text"
+              formControlName="title"
+              class="field"
+              [attr.aria-invalid]="form.controls.title.touched && form.controls.title.invalid"
+              aria-describedby="series-title-error"
+            />
+            <p id="series-title-error" class="field-error empty:hidden">
+              {{ fieldError(form.controls.title) }}
+            </p>
+          </div>
+        </div>
+
+        <div>
+          <label class="field-label" for="series-subtitle">Subtítulo</label>
+          <input
+            id="series-subtitle"
+            type="text"
+            formControlName="subtitle"
+            placeholder="Web serie animada"
+            class="field"
+            aria-describedby="series-subtitle-error"
+          />
+          <p id="series-subtitle-error" class="field-error empty:hidden">
+            {{ fieldError(form.controls.subtitle) }}
+          </p>
+        </div>
+
+        <div>
+          <label class="field-label" for="series-synopsis">Sinopsis</label>
+          <textarea
+            id="series-synopsis"
+            rows="4"
+            formControlName="synopsis"
+            class="field"
+            aria-describedby="series-synopsis-error"
+          ></textarea>
+          <p id="series-synopsis-error" class="field-error empty:hidden">
+            {{ fieldError(form.controls.synopsis) }}
+          </p>
+        </div>
+
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div class="flex flex-col gap-2">
+            <label class="field-label" for="series-image">Imagen de la tarjeta (16:9)</label>
+            <input
+              id="series-image"
+              type="text"
+              formControlName="image"
+              placeholder="images/series/mi-serie.webp"
+              class="field"
+              aria-describedby="series-image-error"
+            />
+            <p id="series-image-error" class="field-error empty:hidden">
+              {{ fieldError(form.controls.image) }}
+            </p>
+            <app-media-image
+              class="aspect-video rounded-lg border border-line"
+              [src]="value().image ?? ''"
+              alt="Vista previa de la imagen de la tarjeta"
+            />
+          </div>
+          <div class="flex flex-col gap-2">
+            <label class="field-label" for="series-backdrop">Fondo grande (opcional)</label>
+            <input
+              id="series-backdrop"
+              type="text"
+              formControlName="backdrop"
+              placeholder="images/series/mi-serie-fondo.webp"
+              class="field"
+              aria-describedby="series-backdrop-error"
+            />
+            <p id="series-backdrop-error" class="field-error empty:hidden">
+              {{ fieldError(form.controls.backdrop) }}
+            </p>
+            <app-media-image
+              class="aspect-video rounded-lg border border-line"
+              [src]="value().backdrop ?? ''"
+              alt="Vista previa del fondo"
+            />
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3 border-t border-line pt-4">
+          <button type="submit" class="btn btn-primary" [disabled]="state() === 'saving'">
+            {{ state() === 'saving' ? 'Guardando…' : isNew() ? 'Crear serie' : 'Guardar serie' }}
+          </button>
+          <p
+            aria-live="polite"
+            class="text-sm empty:hidden"
+            [class.text-accent-strong]="state() === 'error'"
+          >
+            @if (state() === 'saved') {
+              Guardado.
+            } @else if (state() === 'error') {
+              {{ message() }}
+            }
+          </p>
+        </div>
+      </form>
+
+      @if (series(); as current) {
+        <section aria-labelledby="seasons-title" class="flex flex-col gap-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="seasons-title" class="text-lg font-extrabold text-white">Temporadas</h2>
+            @if (!addingSeason()) {
+              <button type="button" class="btn btn-secondary" (click)="addingSeason.set(true)">
+                Nueva temporada
+              </button>
+            }
+          </div>
+
+          @if (addingSeason()) {
+            <app-season-editor
+              [takenNumbers]="takenNumbers()"
+              [suggestedNumber]="nextNumber()"
+              [saveSeason]="saveSeason"
+            />
+            <div>
+              <button type="button" class="btn btn-secondary" (click)="addingSeason.set(false)">
+                Cancelar la temporada nueva
+              </button>
+            </div>
+          }
+
+          @for (season of current.seasons; track season.id) {
+            <app-season-editor
+              [season]="season"
+              [saveSeason]="saveSeason"
+              [deleteSeason]="seasonDeletes().get(season.id)"
+            />
+          } @empty {
+            @if (!addingSeason()) {
+              <p class="text-muted">Sin temporadas: la serie no se muestra en el sitio.</p>
+            }
+          }
+        </section>
+
+        <section
+          aria-labelledby="delete-title"
+          class="panel rounded-2xl border-accent/40 p-5 sm:p-6"
+        >
+          <h2 id="delete-title" class="text-lg font-extrabold text-white">Borrar la serie</h2>
+          <p class="mt-1 text-sm text-muted">
+            Borra la serie y todas sus temporadas. No se puede deshacer: exportá antes.
+          </p>
+          <form
+            class="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end"
+            [formGroup]="deleteForm"
+            (ngSubmit)="deleteSeries()"
+          >
+            <div class="flex-1">
+              <label class="field-label" for="delete-confirm">
+                Escribí <strong class="text-white">{{ current.id }}</strong> para confirmar
+              </label>
+              <input
+                id="delete-confirm"
+                type="text"
+                autocomplete="off"
+                [formControl]="deleteConfirm"
+                class="field"
+              />
+            </div>
+            <button
+              type="submit"
+              class="btn btn-primary"
+              [disabled]="deleteText() !== current.id || deleting()"
+            >
+              {{ deleting() ? 'Borrando…' : 'Borrar serie' }}
+            </button>
+          </form>
+          <p aria-live="polite" class="mt-2 text-sm text-accent-strong empty:hidden">
+            {{ deleteMessage() }}
+          </p>
+        </section>
+      }
+    }
+  }
+</main>

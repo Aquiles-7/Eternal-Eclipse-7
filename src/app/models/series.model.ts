@@ -119,3 +119,24 @@ export interface Series extends SeriesSummary {
   /** Highest season, then highest episode number. */
   latestEpisode: Episode;
 }
+
+/** Editable fields of a series document (the counts and `updatedAt` are set when saving). */
+export interface SeriesFields {
+  title: string;
+  subtitle: string;
+  synopsis: string;
+  image: string;
+  backdrop: string;
+}
+
+/** `seasonCount` and `episodeCount` of a series document. */
+export interface SeriesCounts {
+  seasonCount: number;
+  episodeCount: number;
+}
+
+/** Everything the import writes: the catalog title and each series with its seasons. */
+export interface ImportPlan {
+  title: string;
+  series: { id: string; fields: SeriesFields; seasons: SeasonEntry[] }[];
+}

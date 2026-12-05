@@ -192,6 +192,8 @@ export class SeriesService {
   private readonly pendingSeasons = new Map<string, Promise<SeasonsOutcome>>();
   /** Bumped by `clear()`, so a load that finishes after it is discarded. */
   private generation = 0;
+  /** Set by `invalidate()`: the loaded content is outdated. */
+  private stale = false;
 
   /** `error` also when the seasons of the current page could not be loaded. */
   readonly status = computed<ContentStatus>(() => {
@@ -234,9 +236,10 @@ export class SeriesService {
 
   /** Loads the catalog unless it is already loaded. Resolves `true` when ready; never rejects. */
   load(): Promise<boolean> {
-    if (this.catalogStatus() === 'ready') {
+    if (this.catalogStatus() === 'ready' && !this.stale) {
       return Promise.resolve(true);
     }
+    this.stale = false;
     this.pending ??= this.fetchCatalog(this.generation);
     return this.pending;
   }
@@ -266,8 +269,22 @@ export class SeriesService {
     }
   }
 
+  /**
+   * After a change in the admin panel: the next `load()` (on the next navigation) reads
+   * everything again. The current content stays on screen until then; the seasons are
+   * forgotten, so they are read again too.
+   */
+  invalidate(): void {
+    this.generation++;
+    this.pending = null;
+    this.pendingSeasons.clear();
+    this.seasonsById.set(new Map());
+    this.stale = true;
+  }
+
   /** Forgets the content. */
   clear(): void {
+    this.stale = false;
     this.generation++;
     this.pending = null;
     this.pendingSeasons.clear();
@@ -279,7 +296,11 @@ export class SeriesService {
   }
 
   private async fetchCatalog(generation: number): Promise<boolean> {
-    this.catalogStatus.set('loading');
+    // A refresh after `invalidate()` keeps the current content on screen ("Cargando…" only the
+    // first time).
+    if (!this.catalog()) {
+      this.catalogStatus.set('loading');
+    }
     this.catalogError.set('');
     let loaded: LoadedCatalog | null = null;
     let failure: unknown;

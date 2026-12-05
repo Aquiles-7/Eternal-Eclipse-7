@@ -65,7 +65,7 @@ Las reglas del modelo nuevo (S-04) también se despliegan a mano. El orden no ro
 
 Al crear o modificar, las reglas exigen exactamente los campos permitidos (`hasAll` y `hasOnly`), tipos, longitudes máximas (títulos 200, sinopsis 2000, imágenes 500), imágenes vacías, `images/...` o `https://`, contadores enteros de 0 a 100000, `seriesId` con el formato de la URL (máximo 64), id de temporada `"1"` a `"9999"` igual a `number`, a lo sumo 500 episodios, `updatedAt == request.time` y que la serie de una temporada exista (`existsAfter`, así se puede crear en el mismo lote). Los límites son los mismos que `DOC_LIMITS` en `series-content.ts`.
 
-Las reglas no pueden revisar cada elemento de `episodes`: la app los valida al leer (y lo hará al guardar, en el panel). Un administrador podría guardar episodios inválidos con otra herramienta; la app los rechaza al leer y muestra "El contenido tiene un formato inválido.".
+Las reglas no pueden revisar cada elemento de `episodes`: la app los valida al leer y el panel, antes de guardar. Un administrador podría guardar episodios inválidos con otra herramienta; la app los rechaza al leer y muestra "El contenido tiene un formato inválido.".
 
 Probadas con el emulador (`npm run test:rules`, `tests/rules/firestore.rules.spec.ts`, 86 casos): sin sesión, fuera de `allowedUsers`, sin `admin`, con `admin: "true"`, administrador válido y datos inválidos. Se verificó que los tests fallan si se afloja `isAdmin()`, el `get` de `allowedUsers` o el límite de episodios.
 
@@ -163,7 +163,9 @@ GitHub avisa que Node 20 está deprecado para acciones. Conviene actualizar a un
 
 Con el modelo de `docs/ADMIN_SPEC.md`, un usuario con `admin: true` puede crear, modificar y borrar `settings/catalog`, `series` y sus temporadas desde el navegador. Si se roba la sesión o la contraseña de un administrador, se puede alterar o borrar el catálogo.
 
-Mitigaciones: las reglas validan cada documento (S-04); `admin` solo se cambia desde la consola; nadie escribe `allowedUsers` ni `content/series` desde el cliente; pocos administradores, con contraseñas fuertes; exportar el catálogo antes de cambios grandes. La vista previa de cada pull request usa el mismo Firestore que producción.
+El panel (`/admin`) está implementado. Solo se ve con `admin == true` (`adminGuard`), pero eso es comodidad: lo que protege son las reglas. Las escrituras reales del panel (`src/app/firebase/firestore-writes.ts`) se prueban en el emulador contra `firestore.rules` (`tests/rules/admin-writes.spec.ts`): control de cambios, contadores, importación (rechazada si la colección no está vacía o si el contenido es inválido, sin escribir nada) y escrituras denegadas para quien no es administrador o tiene `admin: "true"`.
+
+Mitigaciones: las reglas validan cada documento (S-04); `admin` solo se cambia desde la consola; nadie escribe `allowedUsers` ni `content/series` desde el cliente; pocos administradores, con contraseñas fuertes; exportar el catálogo ("Exportar" en el panel) antes de cambios grandes; borrar una serie pide escribir su `id`. La vista previa de cada pull request usa el mismo Firestore que producción: lo que se guarda desde ahí cambia el sitio real.
 
 ## Revisión manual en las consolas
 

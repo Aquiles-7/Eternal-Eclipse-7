@@ -1,6 +1,8 @@
 import { Provider } from '@angular/core';
 import { vi } from 'vitest';
 import { SeriesData } from '../models/series.model';
+import { ACCESS_SOURCE, AccessSource } from '../services/access.service';
+import { ADMIN_BACKEND, AdminBackend } from '../services/admin.service';
 import { AUTH_BACKEND, AuthBackend, AuthUser } from '../services/auth.service';
 import { RawDoc, countEpisodes } from '../services/series-content';
 import { CatalogSnapshot, SERIES_SOURCE, SeriesSource } from '../services/series.service';
@@ -109,13 +111,41 @@ function toSource(content: FakeContent): SeriesSource {
   return typeof content === 'object' && 'loadCatalog' in content ? content : fakeSource(content);
 }
 
+/**
+ * Fields of the user's own `allowedUsers/{uid}` document: `{}` (allowed, not an admin) by
+ * default; `{ admin: true }` for an administrator.
+ */
+export function fakeAccess(data: unknown = {}): AccessSource {
+  return { loadAccess: vi.fn(async () => data) };
+}
+
+/** Admin writes that must not happen in a test that does not expect them. */
+const NO_ADMIN_BACKEND = new Proxy({} as AdminBackend, {
+  get: (_target, name) => () =>
+    Promise.reject(new Error(`Unexpected admin call: ${String(name)}`)),
+});
+
+export interface FakeSessionOptions {
+  /** Fields of `allowedUsers/{uid}` (default `{}`: not an admin). */
+  access?: unknown;
+  /** Admin backend; by default the content source when it implements it (`FakeStore`). */
+  adminBackend?: AdminBackend;
+}
+
 /** Providers for a signed-in (or signed-out) session with the given content. */
 export function provideFakeSession(
   content: FakeContent,
   backend: FakeAuthBackend = new FakeAuthBackend(),
+  options: FakeSessionOptions = {},
 ): Provider[] {
+  const source = toSource(content);
+  const adminBackend =
+    options.adminBackend ??
+    ('saveCatalog' in source ? (source as unknown as AdminBackend) : NO_ADMIN_BACKEND);
   return [
     { provide: AUTH_BACKEND, useValue: backend },
-    { provide: SERIES_SOURCE, useValue: toSource(content) },
+    { provide: SERIES_SOURCE, useValue: source },
+    { provide: ACCESS_SOURCE, useValue: fakeAccess(options.access ?? {}) },
+    { provide: ADMIN_BACKEND, useValue: adminBackend },
   ];
 }
