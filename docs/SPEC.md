@@ -1,6 +1,6 @@
 # Especificación: Cursed Episodes
 
-"Cursed Episodes" es un nombre provisorio tomado del proyecto. El nombre visible de la serie sale solo de `series.title`.
+"Cursed Episodes" es un nombre provisorio tomado del proyecto. El sitio puede tener varias series. El nombre del sitio (logo y pestaña del inicio) sale del `title` de la raíz del contenido o, si falta, del título de la primera serie; el de cada serie, de su `title`.
 
 ## Estructura
 
@@ -14,14 +14,17 @@ src/app/
   services/series.service.ts
   services/series-content.ts    # validación del contenido
   services/content-error.ts
+  services/display.ts           # enlaces y textos compartidos por las pantallas
   auth.guards.ts
   pages/login/
   pages/shell/
   pages/home/
+  pages/series/
   pages/season/
   pages/episode/
   pages/not-found/
-  components/featured-episode/
+  components/series-card/
+  components/series-hero/
   components/season-carousel/
   components/episode-card/
   components/media-image/
@@ -38,92 +41,131 @@ El contenido vive en Firestore, documento `content/series`, campo `data`: un tex
 
 ```json
 {
-  "series": { "title": "Serie", "subtitle": "Web serie animada", "synopsis": "", "image": "" },
-  "seasons": [
+  "title": "Nombre del sitio",
+  "series": [
     {
-      "number": 2,
-      "title": "",
-      "image": "images/seasons/s02.webp",
-      "episodes": [
-        { "number": 16, "title": "", "driveLink": "", "image": "images/episodes/s02e16.webp" }
+      "id": "mi-serie",
+      "title": "Serie",
+      "subtitle": "Web serie animada",
+      "synopsis": "",
+      "image": "",
+      "seasons": [
+        {
+          "number": 2,
+          "title": "",
+          "image": "images/seasons/s02.webp",
+          "episodes": [
+            { "number": 16, "title": "", "driveLink": "", "image": "images/episodes/s02e16.webp" }
+          ]
+        }
       ]
     }
   ]
 }
 ```
 
-- `series.title` es obligatorio y es la única fuente del nombre de la serie. `subtitle`, `synopsis` e `image` son opcionales (texto vacío).
-- `seasons[]`: `number` (obligatorio, entero positivo, sin repetir), `title` e `image` (opcionales) y `episodes` (lista; puede estar vacía). Una temporada sin episodios no se muestra.
-- `seasons[].episodes[]`: `number` (obligatorio, entero positivo, sin repetir dentro de la temporada), `title`, `driveLink` e `image`. No hay campo `code`: el código sale de los números.
+- `title` (raíz) es opcional: nombre del sitio, para el logo y la pestaña del inicio. Si falta o está vacío, se usa el `title` de la primera serie de la lista.
+- `series[]`: lista con al menos una serie, en el orden en que se muestran.
+  - `id` (obligatorio, sin repetir): identifica la serie en la URL (`/series/mi-serie`). Solo minúsculas sin acentos, números y guiones simples (`mi-serie`, `serie-2`). Cambiarlo cambia las URLs de la serie.
+  - `title` es obligatorio y es la única fuente del nombre de la serie. `subtitle`, `synopsis` e `image` son opcionales (texto vacío).
+  - `seasons[]`: `number` (obligatorio, entero positivo, sin repetir dentro de la serie), `title` e `image` (opcionales) y `episodes` (lista; puede estar vacía). Una temporada sin episodios no se muestra; una serie sin episodios tampoco.
+  - `seasons[].episodes[]`: `number` (obligatorio, entero positivo, sin repetir dentro de la temporada), `title`, `driveLink` e `image`. No hay campo `code`: el código sale de los números.
 - `title` del episodio es opcional. `driveLink` es el enlace completo de Drive; vacío es válido.
 - `image` (en series, temporadas y episodios) es una ruta relativa a `public/`, como `images/episodes/s02e16.webp`, una URL `https://` o texto vacío.
+- Dos series pueden repetir números de temporada y de episodio.
+
+### Migración desde el formato de una sola serie
+
+El formato anterior (`{ "series": { ... }, "seasons": [ ... ] }`) ya no es válido; la página muestra "El contenido tiene un formato inválido." y la consola lo explica. Para migrarlo, poner el objeto `series` dentro de una lista, agregarle `id` y mover `seasons` adentro:
+
+```json
+{ "series": [ { "id": "mi-serie", "title": "…", "subtitle": "…", "synopsis": "…", "image": "…", "seasons": [ … ] } ] }
+```
+
+Hacerlo en Firestore antes de desplegar esta versión.
 
 ### Nombres derivados
 
 - Código del episodio: `S<temporada>E<episodio>`, con cada número completado a dos dígitos como mínimo (`S02E16`, `S100E123`).
-- Nombre del episodio: `<series.title> - <código>`, por ejemplo `Serie - S02E16`.
+- Nombre del episodio: `<título de su serie> - <código>`, por ejemplo `Serie - S02E16`.
 - Nombre de la temporada: su `title` si tiene; si no, `Temporada <número>`.
+- Nombre del sitio: el `title` de la raíz; si no, el de la primera serie.
 
 ## Modelo
 
 ```ts
-export interface SeriesInfo { title: string; subtitle: string; synopsis: string; image: string; }
 export interface EpisodeEntry { number: number; title: string; driveLink: string; image: string; }
 export interface SeasonEntry { number: number; title: string; image: string; episodes: EpisodeEntry[]; }
-export interface SeriesData { series: SeriesInfo; seasons: SeasonEntry[]; }
+export interface SeriesEntry {
+  id: string; title: string; subtitle: string; synopsis: string; image: string;
+  seasons: SeasonEntry[];
+}
+export interface SeriesData { title?: string; series: SeriesEntry[]; }
 
 export interface Episode {
+  seriesId: string;
   seasonNumber: number;
   episodeNumber: number;
   code: string;          // "S02E16", derivado de los números
-  name: string;          // "<series.title> - S02E16"
+  name: string;          // "<título de la serie> - S02E16"
   title: string;
   driveLink: string;
   image: string;
 }
 
 export interface Season {
+  seriesId: string;
   number: number;
   title: string;         // nombre ya resuelto
   image: string;
   episodes: Episode[];
 }
+
+export interface Series {
+  id: string; title: string; subtitle: string; synopsis: string; image: string;
+  seasons: Season[];     // solo las que tienen episodios
+  firstEpisode: Episode; // menor temporada y, dentro de ella, menor número
+  latestEpisode: Episode; // mayor temporada y, dentro de ella, mayor número
+}
 ```
 
-`SeriesService` es el único que maneja el contenido. Lo pide a `SERIES_SOURCE` (por defecto, `firebase-backend.ts`) después del login, lo valida con `parseSeriesContent`, lo guarda solo en memoria (signals) y lo borra al cerrar sesión o perder la sesión. Expone `status` (`idle`, `loading`, `ready`, `error`) y `error` (mensaje para el usuario). Arma códigos y nombres a partir de los números, descarta las temporadas sin episodios, ordena temporadas y episodios numéricamente, busca temporadas y episodios y expone el último episodio (mayor temporada y, dentro de ella, mayor número).
+`SeriesService` es el único que maneja el contenido. Lo pide a `SERIES_SOURCE` (por defecto, `firebase-backend.ts`) después del login, lo valida con `parseSeriesContent`, lo guarda solo en memoria (signals) y lo borra al cerrar sesión o perder la sesión. Expone `status` (`idle`, `loading`, `ready`, `error`), `error` (mensaje para el usuario), `siteTitle` y `seriesList` (las series con episodios, en el orden del contenido). Arma códigos y nombres a partir de los números, descarta temporadas y series sin episodios, ordena temporadas y episodios numéricamente y busca series, temporadas y episodios.
 
-`parseSeriesContent` (en el código de la app, con tests) valida el contenido antes de usarlo: que `data` sea texto con JSON válido, campos y tipos de cada bloque, números de temporada y de episodio enteros positivos, números de temporada sin repetir y de episodio sin repetir dentro de cada temporada (el fallo indica cuál, por ejemplo `season 2` o `S02E16`), `driveLink` vacío o válido y rutas de imagen vacías, relativas (sin `/` inicial) o `https://`. Si algo falla, el error lista todos los problemas (en la consola del navegador) y la página muestra un mensaje. Un test verifica que `series.example.json` sea válido.
+`parseSeriesContent` (en el código de la app, con tests) valida el contenido antes de usarlo: que `data` sea texto con JSON válido, campos y tipos de cada bloque, `id` de serie válido y sin repetir, números de temporada y de episodio enteros positivos, números de temporada sin repetir dentro de cada serie y de episodio sin repetir dentro de cada temporada (el fallo indica cuál, por ejemplo `series "mi-serie", season 2` o `series "mi-serie", S02E16`), `driveLink` vacío o válido y rutas de imagen vacías, relativas (sin `/` inicial) o `https://`. Si algo falla, el error lista todos los problemas (en la consola del navegador) y la página muestra un mensaje. Un test verifica que `series.example.json` sea válido.
 
 ## Rutas
 
 | Ruta | Pantalla |
 |---|---|
 | `/login` | Inicio de sesión con correo y contraseña (sin registro) |
-| `/` | Destacado con el último episodio y carrusel de temporadas |
-| `/seasons/:seasonNumber` | Episodios de la temporada, con botón "Volver" |
-| `/seasons/:seasonNumber/episodes/:episodeNumber` | Reproductor del episodio, con su nombre y botón "Volver" |
-| `**` | Página no encontrada (también para temporadas o episodios inexistentes), con botón "Volver" |
+| `/` | Tarjetas de las series |
+| `/series/:seriesId` | Destacado de la serie con "Ver primer episodio" y carrusel de temporadas, con botón "Volver" |
+| `/series/:seriesId/seasons/:seasonNumber` | Episodios de la temporada, con botón "Volver" |
+| `/series/:seriesId/seasons/:seasonNumber/episodes/:episodeNumber` | Reproductor del episodio, con su nombre y botón "Volver" |
+| `**` | Página no encontrada (también para series, temporadas o episodios inexistentes), con botón "Volver" |
 
-Todas las rutas salvo `/login` son hijas de `shell` y pasan por `authGuard`, que corre en cada navegación. Usar `withComponentInputBinding()` y carga diferida con `loadComponent`.
+Todas las rutas salvo `/login` son hijas de `shell` y pasan por `authGuard`, que corre en cada navegación. Usar `withComponentInputBinding()` y carga diferida con `loadComponent`. Los enlaces se arman con `services/display.ts`.
 
 ### Navegación
 
 - Todo ocurre en la misma ventana con el router de Angular, sin recargar. No usar `target="_blank"` ni `history.back()`.
-- "Volver": del episodio a su temporada (`/seasons/<n>`), de la temporada al inicio (`/`) y de la página no encontrada al inicio.
+- "Volver": del episodio a su temporada, de la temporada a su serie, de la serie al inicio (`/`) y de la página no encontrada al inicio.
+- El logo lleva al inicio desde cualquier pantalla.
 - Al cambiar de pantalla, el scroll vuelve arriba.
 
 ### Título de la pestaña
 
-Se arma en tiempo de ejecución a partir de `series.title`:
+Se arma en tiempo de ejecución a partir del contenido:
 
-- Inicio: `<series.title>`.
-- Temporada: `<nombre de la temporada> · <series.title>`.
-- Episodio: `<series.title> - S02E16`.
-- No encontrada: `Página no encontrada · <series.title>`.
+- Inicio: `<nombre del sitio>`.
+- Serie: `<título de la serie>`.
+- Temporada: `<nombre de la temporada> · <título de la serie>`.
+- Episodio: `<título de la serie> - S02E16`.
+- No encontrada: `Página no encontrada · <nombre del sitio>`.
 - Inicio de sesión: `Iniciar sesión`.
 - Si el contenido no se pudo cargar: `No se pudo cargar el contenido`.
 
-`index.html` no contiene el nombre de la serie.
+`index.html` no contiene el nombre del sitio ni de las series.
 
 ## Acceso
 
@@ -151,21 +193,27 @@ Se arma en tiempo de ejecución a partir de `series.title`:
 
 ### Contenedor (`shell`)
 
+- Arriba a la izquierda, el logo: el nombre del sitio en Oswald, en mayúsculas, que lleva al inicio. No se muestra si el contenido no se cargó.
 - Arriba a la derecha, botón "Cerrar sesión" en todas las pantallas con sesión.
 - Debajo, la pantalla de la ruta o, si el contenido no se pudo cargar, el error con "Reintentar".
 
 ### Inicio
 
-- Arriba, un destacado grande con el último episodio: imagen de fondo (la del episodio; si no tiene, la de la serie; si no, degradado), título de la serie, subtítulo, sinopsis, código del episodio y título si tiene, y un botón "Ver" que lleva al reproductor.
-- Debajo, el carrusel de temporadas.
-- Sin episodios, se muestra "Todavía no hay episodios." en lugar del destacado y del carrusel.
+- Título "Series" y una grilla de tarjetas (proporción 16:9), una por serie con episodios, en el orden del contenido. Cada tarjeta tiene imagen (la de la serie; si no tiene, la de su primer episodio; si no, degradado), subtítulo, título y la cantidad de temporadas y episodios, y lleva a `/series/<id>`.
+- Sin episodios en ninguna serie, se muestra el nombre del sitio y "Todavía no hay episodios." en lugar de la grilla.
+
+### Serie
+
+- Botón "Volver" al inicio.
+- Un destacado grande: imagen de fondo (la de la serie; si no tiene, la de su primer episodio; si no, degradado), subtítulo, título, cantidad de temporadas y episodios, sinopsis y el botón principal "Ver primer episodio", que lleva al primer episodio de la serie (menor temporada y menor número). Si el último episodio es otro, al lado va el botón secundario "Último episodio · S02E16".
+- Debajo, el carrusel de temporadas de la serie.
 
 ### Carrusel de temporadas
 
 - Tipo coverflow: tarjetas verticales (proporción 2:3) con imagen. La central es grande y está al frente; las laterales son más chicas, están inclinadas hacia el centro (rotación en Y) y van detrás, más oscuras.
 - La tarjeta central siempre se dibuja adelante y se ve completa, incluido su título, también durante las transiciones y los arrastres. La perspectiva va en la lista de tarjetas y no se usa `transform-style: preserve-3d`: así cada tarjeta se proyecta por separado y el orden lo decide solo `z-index` (la más cercana al centro queda arriba). Con `preserve-3d` el navegador ordena por profundidad, ignora `z-index` y una lateral puede cortar a la central.
 - El nombre de la temporada va sobre la parte inferior de cada tarjeta, con un degradado oscuro para que se lea.
-- Clic o toque en una tarjeta lateral: solo la lleva al centro, sin entrar. Clic o toque en la tarjeta central: lleva a `/seasons/<n>`.
+- Clic o toque en una tarjeta lateral: solo la lleva al centro, sin entrar. Clic o toque en la tarjeta central: lleva a `/series/<id>/seasons/<n>`.
 - Arrastre con el mouse o el dedo: las tarjetas siguen al puntero (sin transición) y al soltar se acomodan en la más cercana al centro. Un arrastre de al menos 40 px mueve como mínimo una tarjeta; pasado el primer o el último elemento se estira un poco y vuelve. Un movimiento de 6 px o más ya es arrastre y no cuenta como clic, aunque vuelva al punto de partida. El desplazamiento vertical de la página sigue funcionando en el celular.
 - Flechas anterior y siguiente, y teclado cuando el carrusel tiene el foco: flechas izquierda y derecha, Inicio y Fin para moverse, y Enter para entrar a la temporada central.
 - Con 1 temporada se muestra una sola tarjeta centrada, sin flechas. Con 2, la segunda queda a un costado. Con muchas, se ven hasta dos tarjetas por lado y el resto se oculta.
@@ -174,7 +222,7 @@ Se arma en tiempo de ejecución a partir de `series.title`:
 
 ### Temporada
 
-- Encabezado con el nombre de la temporada, la cantidad de episodios y el botón "Volver".
+- Encabezado con el título de la serie, el nombre de la temporada, la cantidad de episodios y el botón "Volver" (a la serie).
 - Episodios ordenados en una grilla de tarjetas pequeñas (proporción 16:9) con imagen, número (`Episodio 16`) y título si tiene.
 
 ### Episodio
@@ -192,7 +240,7 @@ Se arma en tiempo de ejecución a partir de `series.title`:
 
 ## Imágenes
 
-- `media-image` muestra una imagen opcional. Si la ruta está vacía o la imagen no carga, muestra un fondo degradado con el número (de temporada o de episodio) en grande.
+- `media-image` muestra una imagen opcional. Si la ruta está vacía o la imagen no carga, muestra un fondo degradado con el número (de temporada o de episodio) en grande; las series muestran solo el degradado.
 - Usar `loading="lazy"` salvo en el destacado, `alt` vacío cuando el texto ya está al lado, y `object-fit: cover`.
 
 ## Diseño visual
@@ -219,13 +267,13 @@ Tema oscuro azulado, fondo difuminado, paneles translúcidos tipo vidrio, bordes
 
 ### Tipografía
 
-Nunito (Google Fonts), en todo el sitio: títulos en peso 800, texto en 400 y 600.
+Nunito (Google Fonts) para el texto, en 400, 600 y 800. Oswald (Google Fonts, 500 y 700, utilidad `font-display`) para el logo y los títulos grandes (series, temporadas, episodios y secciones). Las dos fuentes se cargan desde Google Fonts, que la CSP ya permite.
 
 ### Elementos
 
 - Fondo: color base con manchas de color azul, violeta y celeste muy difuminadas (`radial-gradient` con `blur`), fijo detrás del contenido.
 - Paneles de vidrio: fondo `--color-glass`, `backdrop-filter: blur(...)`, borde `--color-line` y bordes redondeados (`rounded-2xl` o `rounded-3xl`). Si el navegador no soporta `backdrop-filter`, usar `--color-deep` con opacidad.
-- Botón principal ("Ver"): relleno celeste con texto oscuro, redondeado. Botón secundario ("Volver"): vidrio con borde. Foco visible con anillo celeste.
+- Botón principal ("Ver primer episodio"): relleno celeste con texto oscuro, redondeado. Botón secundario ("Volver"): vidrio con borde. Foco visible con anillo celeste.
 - Tarjetas: redondeadas, con imagen y sombra suave; al pasar el cursor o enfocar, se elevan levemente y el borde se vuelve celeste.
 
 ### Requisitos
@@ -259,6 +307,8 @@ Nunito (Google Fonts), en todo el sitio: títulos en peso 800, texto en 400 y 60
 - [x] Contenido leído de Firestore (`content/series`, campo `data`) después del login, validado, con carga y errores, y borrado al cerrar sesión
 - [x] Reemplazar `series.json` por `series.example.json` ficticio, que la app no importa
 - [x] `firestore.rules` y su entrada en `firebase.json`
+- [x] Varias series: lista `series` con `id`, `title` opcional en la raíz para el logo y la pestaña del inicio, rutas `/series/:seriesId/...`, inicio con tarjetas de series, página de la serie con "Ver primer episodio", logo en Oswald
+- [ ] Migrar `content/series` en Firestore al formato de varias series (ver "Migración")
 - [ ] Completar `firebase.config.ts` con el `firebaseConfig` del proyecto
 - [ ] En la consola: crear usuarios, documentos `allowedUsers/{uid}` y `content/series`, y desactivar el registro
 
@@ -268,8 +318,9 @@ Nunito (Google Fonts), en todo el sitio: títulos en peso 800, texto en 400 y 60
 - Sin sesión, cualquier ruta lleva a `/login` y el contenido no se pide ni está en el bundle.
 - Un usuario sin `allowedUsers/{uid}` ve "Tu cuenta no tiene acceso al contenido.".
 - Al cerrar sesión se vuelve a `/login` y el contenido se borra de memoria.
-- Agregar en `content/series` una temporada nueva con un episodio la muestra en el carrusel sin tocar archivos.
-- Cambiar `series.title` cambia el nombre en toda la página y en la pestaña.
+- Agregar en `content/series` una temporada nueva con un episodio la muestra en el carrusel sin tocar archivos; una serie nueva con un episodio aparece en el inicio.
+- Cambiar el `title` de una serie cambia su nombre en sus páginas y en la pestaña; cambiar el `title` de la raíz cambia el logo y la pestaña del inicio.
 - Una imagen faltante o rota muestra el degradado con el número.
-- Desde un episodio, "Volver" lleva a su temporada; desde una temporada, al inicio.
-- Recargar la página de una temporada o de un episodio funciona.
+- Desde un episodio, "Volver" lleva a su temporada; desde una temporada, a su serie; desde una serie, al inicio.
+- "Ver primer episodio" abre el primer episodio de la serie.
+- Recargar la página de una serie, de una temporada o de un episodio funciona.
