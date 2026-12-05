@@ -105,6 +105,32 @@ export function buildSeries(entries: readonly SeriesEntry[]): Series[] {
   });
 }
 
+/** The episodes right before and after one, in series order; missing at either end. */
+export interface AdjacentEpisodes {
+  previous?: Episode;
+  next?: Episode;
+}
+
+/**
+ * Finds the episodes before and after `episode` in its series: by season, then by number,
+ * crossing season boundaries but never into another series.
+ */
+export function adjacentEpisodes(
+  series: Pick<Series, 'seasons'>,
+  episode: Pick<Episode, 'seasonNumber' | 'episodeNumber'>,
+): AdjacentEpisodes {
+  // Seasons and episodes are already sorted by `buildSeasons`.
+  const episodes = series.seasons.flatMap((season) => season.episodes);
+  const index = episodes.findIndex(
+    (item) =>
+      item.seasonNumber === episode.seasonNumber && item.episodeNumber === episode.episodeNumber,
+  );
+  if (index === -1) {
+    return {};
+  }
+  return { previous: episodes[index - 1], next: episodes[index + 1] };
+}
+
 /**
  * Single entry point to the content. It is loaded after sign-in, validated, kept only in memory
  * and cleared on sign-out.

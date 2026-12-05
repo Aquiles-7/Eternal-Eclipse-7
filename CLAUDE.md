@@ -51,6 +51,7 @@ La auditoría, los hallazgos abiertos y la lista de revisión en las consolas es
 - Cada episodio se identifica por su serie, el `number` de su temporada y su propio `number`. El código (`S02E16`) y el nombre visible (`<título de la serie> - S02E16`) se arman a partir de esos datos; no se guardan en el contenido.
 - Dentro de una serie, los números de temporada no se repiten, ni los de episodio dentro de una temporada. Una temporada sin episodios no se muestra, ni una serie sin episodios.
 - "Ver primer episodio" lleva al primer episodio de la serie (menor temporada y menor número).
+- "Anterior" y "Siguiente" en el reproductor siguen el orden de la serie (temporada y número) y pasan de una temporada a la siguiente, nunca a otra serie. En los extremos de la serie quedan desactivados.
 - Las imágenes van en `public/images/` (o son una URL `https://`) y son opcionales: si faltan o no cargan, se muestra un fondo degradado con el número.
 - Agregar un episodio, una temporada o una serie debe requerir editar solo el contenido en Firestore (y subir su imagen, si tiene). Nunca hardcodear cantidades, series, números de temporada, nombres ni enlaces en componentes.
 

@@ -1,7 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { Title } from '@angular/platform-browser';
-import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { routerFeatures } from './app.config';
 import { safeRedirect } from './auth.guards';
 import { LOAD_ERROR_TITLE, routes } from './app.routes';
 import { SeriesData } from './models/series.model';
@@ -23,7 +24,7 @@ const data = makeContent(
         {
           number: 1,
           episodes: [
-            2,
+            { number: 2, driveLink: 'https://drive.google.com/file/d/def456/view' },
             {
               number: 1,
               driveLink: 'https://drive.google.com/file/d/abc123/view',
@@ -53,10 +54,7 @@ function configure(
   backend = new FakeAuthBackend(),
 ): FakeAuthBackend {
   TestBed.configureTestingModule({
-    providers: [
-      provideRouter(routes, withComponentInputBinding()),
-      provideFakeSession(content, backend),
-    ],
+    providers: [provideRouter(routes, ...routerFeatures), provideFakeSession(content, backend)],
   });
   return backend;
 }
@@ -88,6 +86,11 @@ function link(page: HTMLElement, text: string): HTMLAnchorElement | undefined {
 
 function backLink(page: HTMLElement): HTMLAnchorElement | undefined {
   return link(page, 'Volver');
+}
+
+/** "Anterior" or "Siguiente" on the episode page. */
+function nav(page: HTMLElement, which: 'previous' | 'next'): HTMLAnchorElement {
+  return page.querySelector<HTMLAnchorElement>(`a[data-nav="${which}"]`)!;
 }
 
 function button(root: HTMLElement, text: string): HTMLButtonElement | undefined {
@@ -330,6 +333,176 @@ describe('routes', () => {
       it('names the episode after its own series', async () => {
         await navigate('/series/otra/seasons/1/episodes/1');
         expect(tabTitle()).toBe('Otra Serie - S01E01');
+      });
+
+      describe('previous and next', () => {
+        const target = (page: HTMLElement, which: 'previous' | 'next') =>
+          nav(page, which).getAttribute('aria-disabled') === 'true'
+            ? null
+            : nav(page, which).getAttribute('href');
+
+        it.each([
+          [1, 1, null, `${SERIES}/seasons/1/episodes/2`],
+          // The last episode of a season leads to the first of the next one, and back.
+          [1, 2, `${SERIES}/seasons/1/episodes/1`, `${SERIES}/seasons/2/episodes/1`],
+          [2, 1, `${SERIES}/seasons/1/episodes/2`, null],
+        ])('links S%iE%i to its neighbours in the series', async (season, number, prev, next) => {
+          const page = await navigate(`${SERIES}/seasons/${season}/episodes/${number}`);
+          expect(target(page, 'previous')).toBe(prev);
+          expect(target(page, 'next')).toBe(next);
+        });
+
+        it('names the target episode and disables the button at the ends', async () => {
+          const page = await navigate(`${SERIES}/seasons/1/episodes/1`);
+          expect(nav(page, 'next').textContent?.trim()).toBe('Siguiente');
+          expect(nav(page, 'next').getAttribute('aria-label')).toBe('Siguiente: Mi Serie - S01E02');
+          const previous = nav(page, 'previous');
+          expect(previous.textContent?.trim()).toBe('Anterior');
+          expect(previous.hasAttribute('href')).toBe(false);
+          expect(previous.getAttribute('aria-disabled')).toBe('true');
+          expect(previous.getAttribute('role')).toBe('link');
+          // Still focusable, so the focus is not lost when reaching an end.
+          expect(previous.getAttribute('tabindex')).toBe('0');
+          previous.click();
+          await harness.fixture.whenStable();
+          expect(currentUrl()).toBe(`${SERIES}/seasons/1/episodes/1`);
+        });
+
+        it('never leaves the series', async () => {
+          const page = await navigate('/series/otra/seasons/1/episodes/1');
+          expect(target(page, 'previous')).toBeNull();
+          expect(target(page, 'next')).toBeNull();
+        });
+
+        it('moves on the same page, reloading the player', async () => {
+          const page = await navigate(`${SERIES}/seasons/1/episodes/1`);
+          const before = harness.routeDebugElement?.componentInstance;
+          const firstPlayer = page.querySelector('iframe');
+          const next = nav(page, 'next');
+          next.focus();
+
+          next.click();
+          await vi.waitFor(() => expect(currentUrl()).toBe(`${SERIES}/seasons/1/episodes/2`));
+          harness.detectChanges();
+          expect(harness.routeDebugElement?.componentInstance).toBe(before);
+          expect(page.querySelector('h1')?.textContent).toContain('Mi Serie - S01E02');
+          expect(tabTitle()).toBe('Mi Serie - S01E02');
+          // A new iframe (not a new src on the old one, which would add a history entry).
+          const secondPlayer = page.querySelector('iframe');
+          expect(secondPlayer).not.toBe(firstPlayer);
+          expect(secondPlayer?.getAttribute('src')).toBe(
+            'https://drive.google.com/file/d/def456/preview',
+          );
+          expect(document.activeElement).toBe(next);
+
+          // Across the season boundary; "Volver" follows the episode's season.
+          next.click();
+          await vi.waitFor(() => expect(currentUrl()).toBe(`${SERIES}/seasons/2/episodes/1`));
+          harness.detectChanges();
+          expect(backLink(page)?.getAttribute('href')).toBe(`${SERIES}/seasons/2`);
+          expect(page.textContent).toContain('Episodio no disponible');
+          // The last episode keeps the focus on its (now disabled) button.
+          expect(next.getAttribute('aria-disabled')).toBe('true');
+          expect(document.activeElement).toBe(next);
+        });
+      });
+
+      describe('episode list', () => {
+        const pills = (page: HTMLElement) => [
+          ...page.querySelectorAll<HTMLButtonElement>(
+            '[role="group"][aria-label="Temporadas"] button',
+          ),
+        ];
+        const pressed = (page: HTMLElement) =>
+          pills(page).map((b) => b.getAttribute('aria-pressed'));
+        const list = (page: HTMLElement) => page.querySelector('section[aria-labelledby]');
+        const cards = (page: HTMLElement) => [
+          ...page.querySelectorAll<HTMLAnchorElement>('section app-episode-thumb a'),
+        ];
+        const more = (page: HTMLElement) => button(page, 'Más episodios');
+
+        it('lists the episodes of the current season, highlighting the one playing', async () => {
+          const page = await navigate(`${SERIES}/seasons/1/episodes/2`);
+          expect(list(page)?.querySelector('h2')?.textContent).toMatch(/Episodios\s+2 episodios/);
+          // Seasons in ascending order, the current one selected.
+          expect(pills(page).map((b) => b.textContent?.trim())).toEqual([
+            'Temporada 1',
+            'El regreso',
+          ]);
+          expect(pressed(page)).toEqual(['true', 'false']);
+          expect(cards(page).map((a) => a.getAttribute('href'))).toEqual([
+            `${SERIES}/seasons/1/episodes/1`,
+            `${SERIES}/seasons/1/episodes/2`,
+          ]);
+          expect(cards(page).map((a) => a.getAttribute('aria-current'))).toEqual([null, 'page']);
+          expect(page.querySelectorAll('[data-current]')).toHaveLength(1);
+          expect(cards(page)[1].textContent).toContain('Viendo ahora');
+          expect(cards(page)[0].textContent).toMatch(/EP 1.*Piloto/s);
+        });
+
+        it('switches seasons in the list without navigating', async () => {
+          const page = await navigate(`${SERIES}/seasons/1/episodes/2`);
+          pills(page)[1].click();
+          harness.detectChanges();
+          expect(currentUrl()).toBe(`${SERIES}/seasons/1/episodes/2`);
+          expect(pressed(page)).toEqual(['false', 'true']);
+          expect(cards(page).map((a) => a.getAttribute('href'))).toEqual([
+            `${SERIES}/seasons/2/episodes/1`,
+          ]);
+          expect(page.querySelector('[data-current]')).toBeNull();
+
+          // Opening an episode selects its season again.
+          cards(page)[0].click();
+          await vi.waitFor(() => expect(currentUrl()).toBe(`${SERIES}/seasons/2/episodes/1`));
+          harness.detectChanges();
+          expect(pressed(page)).toEqual(['false', 'true']);
+          expect(cards(page)[0].getAttribute('aria-current')).toBe('page');
+          nav(page, 'previous').click();
+          await vi.waitFor(() => expect(currentUrl()).toBe(`${SERIES}/seasons/1/episodes/2`));
+          harness.detectChanges();
+          expect(pressed(page)).toEqual(['true', 'false']);
+        });
+
+        it('scrolls to the list and focuses it with "Más episodios"', async () => {
+          const page = await navigate(`${SERIES}/seasons/1/episodes/1`);
+          const section = list(page) as HTMLElement;
+          const scrollIntoView = vi.fn();
+          section.scrollIntoView = scrollIntoView;
+          more(page)?.click();
+          expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+          expect(document.activeElement).toBe(section.querySelector('h2'));
+        });
+
+        it('does not animate the scroll with prefers-reduced-motion', async () => {
+          vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce') }));
+          try {
+            const page = await navigate(`${SERIES}/seasons/1/episodes/1`);
+            const section = list(page) as HTMLElement;
+            section.scrollIntoView = vi.fn();
+            more(page)?.click();
+            expect(section.scrollIntoView).toHaveBeenCalledWith({
+              behavior: 'auto',
+              block: 'start',
+            });
+          } finally {
+            vi.unstubAllGlobals();
+          }
+        });
+
+        it('has no list, hint or season selector for a single episode', async () => {
+          const page = await navigate('/series/otra/seasons/1/episodes/1');
+          expect(list(page)).toBeNull();
+          expect(more(page)).toBeUndefined();
+          expect(pills(page)).toHaveLength(0);
+        });
+
+        it('has no season selector with a single season', async () => {
+          TestBed.resetTestingModule();
+          configure(makeContent([{ seasons: [{ number: 1, episodes: [1, 2] }] }]));
+          const page = await navigate('/series/serie/seasons/1/episodes/2');
+          expect(pills(page)).toHaveLength(0);
+          expect(cards(page)).toHaveLength(2);
+        });
       });
 
       it.each([
