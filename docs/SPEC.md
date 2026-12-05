@@ -143,7 +143,7 @@ export interface Series {
 |---|---|
 | `/login` | Inicio de sesión con correo y contraseña (sin registro) |
 | `/` | Destacado de una serie y fila "Series" |
-| `/series/:seriesId` | Página de la serie, con la temporada más nueva seleccionada |
+| `/series/:seriesId` | Página de la serie, con la temporada de menor número (la 1, si tiene episodios) seleccionada |
 | `/series/:seriesId/seasons/:seasonNumber` | La misma página, con esa temporada seleccionada |
 | `/series/:seriesId/seasons/:seasonNumber/episodes/:episodeNumber` | Reproductor del episodio, con su nombre, "Volver", "Anterior" y "Siguiente", y la lista de episodios de la serie debajo |
 | `**` | Página no encontrada (también para series, temporadas o episodios inexistentes), con botón "Volver" |
@@ -209,7 +209,13 @@ Se arma en tiempo de ejecución a partir del contenido:
 ### Inicio
 
 - Destacado grande con una serie: fondo (`backdrop`, si no `image`, si no degradado) con degradados desde la izquierda y desde abajo, subtítulo, título grande en mayúsculas, sinopsis (máximo 3 líneas) y el botón rojo "Ver ahora", que abre el primer episodio de esa serie.
-- Con varias series, puntos abajo a la derecha para cambiar la serie del destacado (botones con "Mostrar <serie>" y `aria-pressed`). Empieza en la primera serie y no rota sola.
+- Con varias series, el destacado es un carrusel (`aria-roledescription="carrusel"`) que empieza en la primera serie y no rota solo. Se cambia de serie con:
+  - Flechas grandes a los dos lados, centradas en vertical, también en el celular: círculos oscuros semitransparentes de 48 px (56 px desde `sm`), rojos al pasar el cursor o con el foco. Se llaman "Serie anterior: <serie>" y "Serie siguiente: <serie>". El texto del destacado deja lugar a los costados para que las flechas no lo tapen.
+  - Los puntos abajo a la derecha (botones con "Mostrar <serie>" y `aria-pressed`).
+  - Las teclas ← y → mientras el foco está dentro del destacado (sin modificadores).
+  - Un deslizamiento horizontal con el dedo o un lápiz (al menos 50 px y más horizontal que vertical): hacia la izquierda, la siguiente; hacia la derecha, la anterior. El scroll vertical y el zoom con dos dedos siguen funcionando; arrastrar con el mouse no cambia la serie.
+- La lista es circular: después de la última serie viene la primera, y antes de la primera, la última.
+- Con una sola serie no hay flechas, puntos, teclas ni deslizamiento.
 - Debajo, la fila "Series": tarjetas horizontales 16:9 (imagen, título y cantidad de temporadas y episodios) que llevan a `/series/<id>`, con flechas para desplazarla.
 - Sin episodios en ninguna serie, se muestra el nombre del sitio y "Todavía no hay episodios.".
 
@@ -217,7 +223,7 @@ Se arma en tiempo de ejecución a partir del contenido:
 
 - Fondo a pantalla completa (`backdrop`, si no `image`, si no degradado), oscurecido y fundido hacia el color de fondo.
 - A la izquierda: subtítulo, título grande en Oswald condensado y en mayúsculas, cantidad de temporadas y episodios, sinopsis y el botón rojo tipo píldora "Ver primer episodio", que lleva al primer episodio de la serie (menor temporada y menor número).
-- A la derecha: lista vertical de temporadas, la más nueva arriba. La seleccionada va grande, en blanco y con una línea corta roja; las demás, más chicas y atenuadas. En el celular la lista es horizontal y se desplaza. Cada temporada es un enlace a `/series/<id>/seasons/<n>`.
+- A la derecha: lista vertical de temporadas en orden ascendente (1, 2, 3…) de arriba abajo; en el celular, de izquierda a derecha. Sin temporada en la URL se selecciona la de menor número. La seleccionada va grande, en blanco y con una línea corta roja; las demás, más chicas y atenuadas. En el celular la lista es horizontal y se desplaza. Cada temporada es un enlace a `/series/<id>/seasons/<n>`.
 - Abajo: el nombre de la temporada seleccionada, su cantidad de episodios y una fila de miniaturas 16:9 de sus episodios, ordenadas, con la etiqueta "EP n" y el título debajo si tiene. Al pasar el cursor o con el foco aparece un ícono de reproducir. Flechas redondas anterior y siguiente.
 - No hay botón "Último episodio" ni carrusel de temporadas.
 
@@ -225,6 +231,7 @@ Se arma en tiempo de ejecución a partir del contenido:
 
 - Lista horizontal con nombre accesible que se desplaza con el dedo, el trackpad o las flechas redondas ("Anterior"/"Siguiente", con textos propios en cada fila).
 - Las flechas solo aparecen si la fila no entra completa, se desactivan en los extremos y se ocultan en pantallas chicas (ahí se desplaza con el dedo). Cada clic mueve casi un ancho visible.
+- La fila tiene relleno interno (compensado con márgenes negativos) para que una tarjeta elevada y agrandada, con su sombra, no quede recortada.
 - Con `prefers-reduced-motion`, el desplazamiento no se anima.
 
 ### Episodio
@@ -283,7 +290,7 @@ Nunito (Google Fonts) para el texto, en 400, 600 y 800. Oswald (Google Fonts, 50
 - Paneles (`panel`): fondo `--color-deep`, borde `--color-line`, bordes redondeados (`rounded-2xl`).
 - Botón principal (`btn btn-primary`): píldora roja con texto blanco. Botón secundario (`btn btn-secondary`: "Volver", "Anterior", "Siguiente"): relleno translúcido con borde. Un botón desactivado (`disabled`, o `aria-disabled="true"` en un enlace) se ve atenuado y no reacciona al cursor. Flechas (`btn btn-round`): redondas, oscuras, rojas al pasar el cursor.
 - Foco visible: contorno blanco (se ve también sobre el rojo).
-- Tarjetas y miniaturas: redondeadas, con imagen, degradado oscuro abajo y sombra; al pasar el cursor o enfocar, se elevan levemente y el borde se aclara.
+- Tarjetas y miniaturas: redondeadas, con imagen, degradado oscuro abajo y sombra. Al pasar el cursor o con el foco del teclado se elevan 6 px y crecen un 5 % (`translateY(-6px) scale(1.05)`, 200 ms), con una sombra más fuerte y un borde rojo suave, y quedan por encima de sus vecinas. Con `prefers-reduced-motion` no se mueven ni crecen: solo cambian el borde y la sombra.
 
 ### Requisitos
 
@@ -316,6 +323,7 @@ Nunito (Google Fonts) para el texto, en 400, 600 y 800. Oswald (Google Fonts, 50
 - [x] Varias series: lista `series` con `id`, `title` opcional en la raíz para el logo y la pestaña del inicio, rutas `/series/:seriesId/...`, formato viejo aceptado
 - [x] Diseño de catálogo de streaming: barra lateral, inicio con destacado y fila "Series", página de la serie con temporadas y fila de episodios, `backdrop` opcional, acento rojo (reemplaza el estilo de vidrio azul)
 - [x] Reproductor: "Anterior" y "Siguiente" en el orden de la serie, reproductor del tamaño de la pantalla y lista de episodios con selector de temporadas debajo
+- [x] Temporadas en orden ascendente con la de menor número seleccionada, flechas en el destacado del inicio y tarjetas que se elevan y crecen
 - [ ] Opcional: pasar `content/series` en Firestore al formato de varias series (ver "Formato viejo")
 - [ ] Completar `firebase.config.ts` con el `firebaseConfig` del proyecto
 - [ ] En la consola: crear usuarios, documentos `allowedUsers/{uid}` y `content/series`, y desactivar el registro
@@ -333,5 +341,7 @@ Nunito (Google Fonts) para el texto, en 400, 600 y 800. Oswald (Google Fonts, 50
 - Desde un episodio, "Volver" lleva a su serie con su temporada seleccionada.
 - En el reproductor, "Siguiente" en el último episodio de una temporada abre el primero de la siguiente, sin recargar la página y con el scroll arriba; en el primer y el último episodio de la serie, "Anterior" o "Siguiente" está desactivado.
 - "Ver primer episodio" y "Ver ahora" abren el primer episodio de la serie.
+- En la página de una serie, las temporadas se leen 1, 2, 3… de arriba abajo (de izquierda a derecha en el celular) y, sin temporada en la URL, está seleccionada la 1.
+- Con varias series, las flechas, las teclas ← y →, el deslizamiento y los puntos cambian la serie del destacado, en forma circular.
 - Recargar la página de una serie, de una temporada o de un episodio funciona.
 - Se ve bien en escritorio y en el celular, con 1 y con varias series.

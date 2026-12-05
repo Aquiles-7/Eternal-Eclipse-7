@@ -6,7 +6,13 @@ import { SeriesCard } from '../../components/series-card/series-card';
 import { episodeLink, seriesBackdrop } from '../../services/display';
 import { SeriesService } from '../../services/series.service';
 
-/** Hero with one series at a time (dots switch it, never automatically) and the row of series. */
+/** Shortest horizontal swipe, in pixels, that changes the featured series. */
+export const SWIPE_DISTANCE = 50;
+
+/**
+ * Hero with one series at a time and the row of series. The arrows, the dots, the arrow keys and
+ * a horizontal swipe change the featured series (wrapping around); it never changes by itself.
+ */
 @Component({
   selector: 'app-home',
   imports: [RouterLink, MediaImage, ScrollRow, SeriesCard],
@@ -23,10 +29,74 @@ export class Home {
 
   protected readonly featured = computed(() => this.seriesList()[this.active()]);
 
+  /** Arrows, dots, keys and swipe only with more than one series. */
+  protected readonly canSwitch = computed(() => this.seriesList().length > 1);
+
+  /** Titles of the series the arrows lead to. */
+  protected readonly neighbours = computed(() => {
+    const list = this.seriesList();
+    return {
+      previous: list[this.wrap(this.active() - 1)]?.title ?? '',
+      next: list[this.wrap(this.active() + 1)]?.title ?? '',
+    };
+  });
+
   protected readonly backdrop = computed(() => {
     const series = this.featured();
     return series ? seriesBackdrop(series) : '';
   });
+
+  /** Where a touch or pen swipe started; `null` when none is in progress. */
+  private swipeStart: { x: number; y: number } | null = null;
+
+  /** Moves the hero by `delta` series, wrapping around at both ends. */
+  protected step(delta: number): void {
+    if (this.canSwitch()) {
+      this.active.update((index) => this.wrap(index + delta));
+    }
+  }
+
+  /** An index into the list, wrapped around at both ends. */
+  private wrap(index: number): number {
+    const count = this.seriesList().length;
+    return count === 0 ? 0 : ((index % count) + count) % count;
+  }
+
+  /** Left and right arrow keys, while the focus is inside the hero. */
+  protected onKeydown(event: KeyboardEvent): void {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return;
+    }
+    const delta = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+    if (delta !== 0 && this.canSwitch()) {
+      event.preventDefault();
+      this.step(delta);
+    }
+  }
+
+  protected onPointerDown(event: PointerEvent): void {
+    // Swipes are for touch and pen; a mouse drag selects text as usual.
+    this.swipeStart = event.pointerType === 'mouse' ? null : { x: event.clientX, y: event.clientY };
+  }
+
+  /** A mostly horizontal swipe: to the left shows the next series, to the right the previous. */
+  protected onPointerUp(event: PointerEvent): void {
+    const start = this.swipeStart;
+    this.swipeStart = null;
+    if (!start) {
+      return;
+    }
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (Math.abs(dx) >= SWIPE_DISTANCE && Math.abs(dx) > Math.abs(dy)) {
+      this.step(dx < 0 ? 1 : -1);
+    }
+  }
+
+  /** The browser took over the gesture (e.g. a vertical scroll). */
+  protected onPointerCancel(): void {
+    this.swipeStart = null;
+  }
 
   protected readonly episodeLink = episodeLink;
 }
