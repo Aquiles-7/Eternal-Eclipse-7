@@ -13,6 +13,7 @@ src/app/
   firebase/firestore-writes.ts  # escrituras del panel (transacciones); solo lo importa firebase-backend.ts
   services/auth.service.ts
   services/series.service.ts
+  services/content-cache.ts     # caché del contenido en sessionStorage (10 minutos, por uid)
   services/access.service.ts    # si la cuenta es administradora (allowedUsers/{uid}.admin)
   services/admin.service.ts     # lecturas, escrituras, importación y exportación del panel
   services/admin-error.ts       # errores del panel y sus mensajes
@@ -178,7 +179,7 @@ export interface Series extends SeriesSummary {
 // Documentos de Firestore (modelo nuevo): CatalogDoc, SeriesDoc, SeasonDoc.
 ```
 
-`SeriesService` es el único que maneja el contenido. Lo pide a `SERIES_SOURCE` (por defecto, `firebase-backend.ts`: `loadCatalog`, `loadSeasons` y `loadLegacy`) después del login, lo valida (`parseCatalog`, `parseSeasons` o `parseSeriesContent`), lo guarda solo en memoria (signals) y lo borra al cerrar sesión o perder la sesión. El contenido de `content/series` se convierte al mismo catálogo (`catalogFromContent`), así que las pantallas no saben de dónde vino. Expone `status` (`idle`, `loading`, `ready`, `error`), `error` (mensaje para el usuario), `siteTitle`, `seriesList` (las series con episodios, en el orden del catálogo), `loadSeasons(id)` (en segundo plano) y `ensureSeasons(id)` (para `seasonsGuard`, que muestra el error). `getSummary` devuelve una serie listada; `getSeries` y las demás búsquedas, solo cuando sus temporadas están cargadas. Arma códigos y nombres a partir de los números, descarta temporadas y series sin episodios, ordena temporadas y episodios numéricamente y busca series, temporadas y episodios. `invalidate()` (lo llama el panel después de cada escritura) hace que la próxima navegación vuelva a leer el catálogo, sin mostrar "Cargando…" (el contenido anterior sigue en pantalla mientras tanto), y olvida las temporadas leídas.
+`SeriesService` es el único que maneja el contenido. Lo pide a `SERIES_SOURCE` (por defecto, `firebase-backend.ts`: `loadCatalog`, `loadSeasons` y `loadLegacy`) después del login, lo valida (`parseCatalog`, `parseSeasons` o `parseSeriesContent`), lo guarda en memoria (signals) y en la caché de sesión (ver "Caché del contenido"), y lo borra al cerrar sesión o perder la sesión. El contenido de `content/series` se convierte al mismo catálogo (`catalogFromContent`), así que las pantallas no saben de dónde vino. Expone `status` (`idle`, `loading`, `ready`, `error`), `error` (mensaje para el usuario), `siteTitle`, `seriesList` (las series con episodios, en el orden del catálogo), `loadSeasons(id)` (en segundo plano) y `ensureSeasons(id)` (para `seasonsGuard`, que muestra el error). `getSummary` devuelve una serie listada; `getSeries` y las demás búsquedas, solo cuando sus temporadas están cargadas. Arma códigos y nombres a partir de los números, descarta temporadas y series sin episodios, ordena temporadas y episodios numéricamente y busca series, temporadas y episodios. `invalidate()` (lo llama el panel después de cada escritura) borra la caché de sesión y hace que la próxima navegación vuelva a leer el catálogo, sin mostrar "Cargando…" (el contenido anterior sigue en pantalla mientras tanto), y olvida las temporadas leídas.
 
 `parseSeriesContent` (en el código de la app, con tests) valida el contenido antes de usarlo: que `data` sea texto con JSON válido, campos y tipos de cada bloque, `id` de serie válido y sin repetir, números de temporada y de episodio enteros positivos, números de temporada sin repetir dentro de cada serie y de episodio sin repetir dentro de cada temporada (el fallo indica cuál, por ejemplo `series "mi-serie", season 2` o `series "mi-serie", S02E16`), `driveLink` vacío o válido y rutas de imagen (`image`, `backdrop`) vacías, relativas (sin `/` inicial) o `https://`. Convierte el formato viejo al nuevo. Si algo falla, el error lista todos los problemas (en la consola del navegador) y la página muestra un mensaje. Un test verifica que `series.example.json` sea válido.
 
@@ -232,7 +233,19 @@ Se arma en tiempo de ejecución a partir del contenido:
 - Después del login se abre `redirect` si es una ruta interna (`/...`, no `//...` ni `/login`); si no, `/`.
 - Mientras se resuelve la sesión o se carga el contenido, `App` muestra "Cargando…".
 - Al cerrar sesión (o si se pierde la sesión) se borra el contenido de memoria y se va a `/login`. Una carga que termina después de cerrar sesión se descarta.
-- Firestore usa caché solo en memoria con recolección inmediata y la lectura se hace siempre del servidor (`getDocFromServer`, `getDocsFromServer`): el contenido no queda guardado en el dispositivo.
+- Firestore usa caché solo en memoria con recolección inmediata y la lectura se hace siempre del servidor (`getDocFromServer`, `getDocsFromServer`). El único lugar donde el contenido queda en el dispositivo es la caché de sesión de la app (abajo).
+
+### Caché del contenido (`ContentCache`)
+
+Para que recargar la página no vuelva a leer Firestore:
+
+- Se guarda lo que entrega el backend (el catálogo, o `content/series` mientras se use el respaldo, y las temporadas de cada serie) en `sessionStorage`, con claves `ee.content.*`. Nunca en `localStorage` ni IndexedDB. `sessionStorage` es por pestaña y se borra al cerrarla.
+- Cada entrada tiene el uid del usuario y la hora en que se guardó. Vence a los 10 minutos (`CONTENT_CACHE_TTL_MS`). Una entrada de otro usuario, vencida, de otra versión o ilegible se ignora y se borra.
+- Se usa (y se llena) solo cuando Firebase Auth ya confirmó al usuario (`AuthService.user()` con ese uid); antes, se lee Firestore.
+- Lo cacheado se valida con los mismos parsers que los datos de Firestore (`parseCatalog`, `parseSeasons`, `parseSeriesContent`). Si no es válido, se descarta y se lee Firestore. Solo se guarda lo que pasó la validación.
+- Se borra: al cerrar sesión, al perder la sesión o cambiar de usuario, ante cualquier error `permission-denied` (contenido, panel o `allowedUsers`), cuando `allowedUsers/{uid}` ya no existe y después de cada escritura del panel (`invalidate()`).
+- Si el almacenamiento no está disponible o está lleno, la app sigue funcionando con lo que tiene en memoria.
+- El panel, la importación y la exportación no usan la caché: leen siempre de Firestore. El flag `admin` (`AccessService`) tampoco se cachea: se lee de nuevo en cada carga de la app.
 - Errores al cargar, con botón "Reintentar": sin permiso ("Tu cuenta no tiene acceso al contenido."), documento inexistente ("No se encontró el contenido."), formato inválido ("El contenido tiene un formato inválido.") y otros ("No se pudo cargar el contenido. Revisá tu conexión e intentá de nuevo.").
 - Errores del login: credenciales incorrectas, demasiados intentos, sin conexión y genérico. Campos vacíos se avisan sin llamar a Firebase.
 
@@ -263,7 +276,7 @@ Se arma en tiempo de ejecución a partir del contenido:
 
 ### Panel de administración (`pages/admin/`)
 
-Solo para administradores. Lee siempre del servidor y no usa el contenido en memoria de `SeriesService`; los documentos inválidos se muestran marcados para poder corregirlos.
+Solo para administradores. Lee siempre del servidor y no usa el contenido en memoria de `SeriesService` ni la caché de sesión; los documentos inválidos se muestran marcados para poder corregirlos.
 
 - Inicio (`/admin`): nombre del sitio (`settings/catalog`, puede quedar vacío), lista de series por `id` con sus cantidades ("Inválida" si el documento no es válido, "No se muestra" si no tiene episodios), "Nueva serie" y "Exportar".
 - Importar: solo con la colección `series` vacía. "Revisar importación" lee `content/series` (formato nuevo o viejo), lo valida con las reglas del modelo nuevo (más estrictas: por ejemplo, imágenes `images/...`) y muestra cuántas series, temporadas y episodios se copiarán, o los problemas. "Confirmar importación" escribe todo en una sola transacción, solo si la colección sigue vacía y si son hasta 500 documentos. `content/series` no se modifica.
@@ -406,7 +419,8 @@ Nunito (Google Fonts) para el texto, en 400, 600 y 800. Oswald (Google Fonts, 50
 - `npm test` y `npm run build` pasan (y `npm run test:rules`, si se cambian las reglas).
 - Sin sesión, cualquier ruta lleva a `/login` y el contenido no se pide ni está en el bundle.
 - Un usuario sin `allowedUsers/{uid}` ve "Tu cuenta no tiene acceso al contenido.".
-- Al cerrar sesión se vuelve a `/login` y el contenido se borra de memoria.
+- Al cerrar sesión se vuelve a `/login` y el contenido se borra de memoria y de `sessionStorage`.
+- Recargar la página antes de 10 minutos no vuelve a leer el contenido de Firestore.
 - Agregar en `content/series` una temporada nueva con un episodio la muestra en la lista de temporadas sin tocar archivos; una serie nueva con un episodio aparece en el inicio.
 - Cambiar el `title` de una serie cambia su nombre en sus páginas y en la pestaña; cambiar el `title` de la raíz cambia el logo y la pestaña del inicio.
 - El contenido en el formato viejo sigue funcionando.

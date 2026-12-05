@@ -7,6 +7,7 @@ import {
   SeriesFields,
 } from '../models/series.model';
 import { AdminError } from './admin-error';
+import { ContentCache } from './content-cache';
 import {
   RawDoc,
   countEpisodes,
@@ -15,7 +16,7 @@ import {
   validateSeasonDoc,
   validateSeriesDoc,
 } from './series-content';
-import { SERIES_SOURCE, SeriesService } from './series.service';
+import { SERIES_SOURCE, SeriesService, SeriesSource } from './series.service';
 
 /** Reads and writes of the admin panel (besides the reads of `SERIES_SOURCE`). */
 export interface AdminBackend {
@@ -181,9 +182,19 @@ function throwIfInvalid(problems: string[]): void {
  */
 @Injectable({ providedIn: 'root' })
 export class AdminService {
-  private readonly source = inject(SERIES_SOURCE);
   private readonly backend = inject(ADMIN_BACKEND);
   private readonly content = inject(SeriesService);
+  private readonly cache = inject(ContentCache);
+  private readonly freshSource = inject(SERIES_SOURCE);
+  /**
+   * Always Firestore, never the session cache of the public pages; a permission error clears
+   * that cache.
+   */
+  private readonly source: SeriesSource = {
+    loadCatalog: () => this.read(this.freshSource.loadCatalog()),
+    loadSeasons: (seriesId) => this.read(this.freshSource.loadSeasons(seriesId)),
+    loadLegacy: () => this.read(this.freshSource.loadLegacy()),
+  };
 
   async loadCatalog(): Promise<AdminCatalog> {
     const snapshot = await this.source.loadCatalog();
@@ -209,7 +220,7 @@ export class AdminService {
   /** A series with all its season documents; `null` when it does not exist. */
   async loadSeries(id: string): Promise<AdminSeries | null> {
     const [doc, seasons] = await Promise.all([
-      this.backend.loadSeriesDoc(id),
+      this.read(this.backend.loadSeriesDoc(id)),
       this.source.loadSeasons(id),
     ]);
     if (!doc) {
@@ -367,7 +378,20 @@ export class AdminService {
     return countEpisodes(seasons.map((season) => season.entry));
   }
 
-  /** Runs a write; once it is done, the public pages read everything again. */
+  /** A read whose permission error also clears the content cache. */
+  private async read<T>(request: Promise<T>): Promise<T> {
+    try {
+      return await request;
+    } catch (error) {
+      this.cache.clearIfDenied(error);
+      throw error;
+    }
+  }
+
+  /**
+   * Runs a write; once it is done (or failed), the public pages read everything again from
+   * Firestore: `invalidate()` also clears the session cache.
+   */
   private async after(write: Promise<void>): Promise<void> {
     try {
       await write;

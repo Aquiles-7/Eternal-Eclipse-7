@@ -11,6 +11,7 @@ import {
   SeriesSummary,
 } from '../models/series.model';
 import { AuthService } from './auth.service';
+import { CachedCatalog, ContentCache } from './content-cache';
 import { ContentError, contentErrorMessage } from './content-error';
 import {
   RawDoc,
@@ -168,6 +169,12 @@ interface LoadedCatalog {
   seasons: Map<string, readonly SeasonEntry[]>;
 }
 
+/** A validated catalog and, when it was read from Firestore, the raw data to cache. */
+interface CatalogRead {
+  loaded: LoadedCatalog;
+  raw?: CachedCatalog;
+}
+
 /** Outcome of loading the seasons of a series: `null` when they are loaded. */
 type SeasonsOutcome = { error: unknown } | null;
 
@@ -175,11 +182,16 @@ type SeasonsOutcome = { error: unknown } | null;
  * Single entry point to the content. After sign-in it loads the catalog (`settings/catalog` and
  * the `series` collection) and, when a page needs them, the seasons of one series. While the
  * `series` collection is empty, or not readable yet, it falls back to `content/series`, which
- * holds everything. Everything is validated, kept only in memory and cleared on sign-out.
+ * holds everything. Everything is validated and kept in memory; the raw data is also kept in
+ * `sessionStorage` for 10 minutes (`ContentCache`), so a reload of the same user does not read
+ * Firestore again. Cached data is validated again with the same parsers. Both are cleared on
+ * sign-out, on a permission error and after an admin write (`invalidate()`).
  */
 @Injectable({ providedIn: 'root' })
 export class SeriesService {
   private readonly source = inject(SERIES_SOURCE);
+  private readonly cache = inject(ContentCache);
+  private readonly auth = inject(AuthService);
 
   private readonly catalog = signal<Catalog | null>(null);
   /** Seasons of each series already loaded, by series id. */
@@ -229,9 +241,7 @@ export class SeriesService {
   });
 
   constructor() {
-    inject(AuthService)
-      .signedOut.pipe(takeUntilDestroyed())
-      .subscribe(() => this.clear());
+    this.auth.signedOut.pipe(takeUntilDestroyed()).subscribe(() => this.clear());
   }
 
   /** Loads the catalog unless it is already loaded. Resolves `true` when ready; never rejects. */
@@ -271,10 +281,11 @@ export class SeriesService {
 
   /**
    * After a change in the admin panel: the next `load()` (on the next navigation) reads
-   * everything again. The current content stays on screen until then; the seasons are
-   * forgotten, so they are read again too.
+   * everything again from Firestore (the session cache is cleared). The current content stays
+   * on screen until then; the seasons are forgotten, so they are read again too.
    */
   invalidate(): void {
+    this.cache.clear();
     this.generation++;
     this.pending = null;
     this.pendingSeasons.clear();
@@ -282,8 +293,9 @@ export class SeriesService {
     this.stale = true;
   }
 
-  /** Forgets the content. */
+  /** Forgets the content, in memory and in the session cache. */
   clear(): void {
+    this.cache.clear();
     this.stale = false;
     this.generation++;
     this.pending = null;
@@ -302,10 +314,11 @@ export class SeriesService {
       this.catalogStatus.set('loading');
     }
     this.catalogError.set('');
-    let loaded: LoadedCatalog | null = null;
+    const uid = this.confirmedUid();
+    let read: CatalogRead | null = null;
     let failure: unknown;
     try {
-      loaded = await this.readCatalog();
+      read = await this.readCatalog(uid);
     } catch (error) {
       failure = error;
     }
@@ -313,12 +326,16 @@ export class SeriesService {
       return false;
     }
     this.pending = null;
-    if (loaded) {
-      this.catalog.set(loaded.catalog);
-      this.seasonsById.set(loaded.seasons);
+    if (read) {
+      if (uid && read.raw) {
+        this.cache.setCatalog(uid, read.raw);
+      }
+      this.catalog.set(read.loaded.catalog);
+      this.seasonsById.set(read.loaded.seasons);
       this.catalogStatus.set('ready');
       return true;
     }
+    this.cache.clearIfDenied(failure);
     console.error(failure);
     this.catalogError.set(contentErrorMessage(failure));
     this.catalogStatus.set('error');
@@ -326,20 +343,48 @@ export class SeriesService {
   }
 
   /**
+   * The uid whose content may be cached: only once Firebase Auth has reported the session
+   * (`user` stays `undefined` until then).
+   */
+  private confirmedUid(): string | undefined {
+    return this.auth.user()?.uid;
+  }
+
+  /**
+   * The catalog from the session cache of `uid` when it is there and valid; otherwise read from
+   * Firestore (`raw` is then what to cache).
+   */
+  private async readCatalog(uid: string | undefined): Promise<CatalogRead> {
+    const cached = uid ? this.cache.getCatalog(uid) : undefined;
+    if (cached) {
+      try {
+        return { loaded: parseRawCatalog(cached) };
+      } catch (error) {
+        console.warn('Discarding the cached content', error);
+        this.cache.clear();
+      }
+    }
+    const raw = await this.fetchRawCatalog();
+    return { loaded: parseRawCatalog(raw), raw };
+  }
+
+  /**
    * The `series` collection and `settings/catalog`. While the collection is empty, or cannot be
    * read (the rules for it are not deployed yet), the old `content/series` document instead.
    */
-  private async readCatalog(): Promise<LoadedCatalog> {
+  private async fetchRawCatalog(): Promise<CachedCatalog> {
     const snapshot = await this.source.loadCatalog().catch((error: unknown) => {
       if (error instanceof ContentError && error.reason === 'denied') {
+        // Whatever is cached may no longer be allowed.
+        this.cache.clear();
         return null;
       }
       throw error;
     });
     if (snapshot && snapshot.series.length > 0) {
-      return { catalog: parseCatalog(snapshot.settings, snapshot.series), seasons: new Map() };
+      return { kind: 'firestore', settings: snapshot.settings, series: snapshot.series };
     }
-    return catalogFromContent(parseSeriesContent(await this.source.loadLegacy()));
+    return { kind: 'legacy', data: await this.source.loadLegacy() };
   }
 
   private requestSeasons(seriesId: string): Promise<SeasonsOutcome> {
@@ -355,24 +400,49 @@ export class SeriesService {
   }
 
   private async fetchSeasons(seriesId: string, generation: number): Promise<SeasonsOutcome> {
-    let entries: SeasonEntry[] | null = null;
+    const uid = this.confirmedUid();
+    let entries = uid ? this.cachedSeasons(uid, seriesId) : undefined;
+    let raw: RawDoc[] | undefined;
     let failure: unknown;
-    try {
-      entries = parseSeasons(seriesId, await this.source.loadSeasons(seriesId));
-    } catch (error) {
-      failure = error;
+    if (!entries) {
+      try {
+        raw = await this.source.loadSeasons(seriesId);
+        entries = parseSeasons(seriesId, raw);
+      } catch (error) {
+        raw = undefined;
+        failure = error;
+      }
     }
     if (generation !== this.generation) {
       return { error: new Error('Discarded: the content was cleared') };
     }
     this.pendingSeasons.delete(seriesId);
     if (entries) {
+      if (uid && raw) {
+        this.cache.setSeasons(uid, seriesId, raw);
+      }
       const loaded = entries;
       this.seasonsById.update((map) => new Map(map).set(seriesId, loaded));
       return null;
     }
+    this.cache.clearIfDenied(failure);
     console.error(failure);
     return { error: failure };
+  }
+
+  /** The cached seasons of a series, validated; `undefined` when missing or invalid. */
+  private cachedSeasons(uid: string, seriesId: string): SeasonEntry[] | undefined {
+    const cached = this.cache.getSeasons(uid, seriesId);
+    if (!cached) {
+      return undefined;
+    }
+    try {
+      return parseSeasons(seriesId, cached);
+    } catch (error) {
+      console.warn('Discarding the cached seasons', error);
+      this.cache.clear();
+      return undefined;
+    }
   }
 
   /** A listed series (with episodes), whether or not its seasons are loaded. */
@@ -421,6 +491,13 @@ export class SeriesService {
           (episode) => episode.episodeNumber === episodeNumber,
         );
   }
+}
+
+/** Validates a raw catalog, from Firestore or from the session cache. */
+function parseRawCatalog(raw: CachedCatalog): LoadedCatalog {
+  return raw.kind === 'firestore'
+    ? { catalog: parseCatalog(raw.settings, raw.series), seasons: new Map() }
+    : catalogFromContent(parseSeriesContent(raw.data));
 }
 
 /** Parses a route param made only of digits; `undefined` otherwise. */
