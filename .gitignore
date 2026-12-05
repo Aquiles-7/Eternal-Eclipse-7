@@ -49,6 +49,8 @@ docs/design-reference.png
 # Firebase
 .firebase/
 firebase-debug.log
+firestore-debug.log
+ui-debug.log
 
 # Third-party design references (not to be published)
 docs/reference-*.png

@@ -9,7 +9,13 @@ import { SeriesData } from './models/series.model';
 import { AuthService } from './services/auth.service';
 import { ContentError } from './services/content-error';
 import { SERIES_SOURCE, SeriesService } from './services/series.service';
-import { FakeAuthBackend, provideFakeSession } from './testing/fakes';
+import {
+  FakeAuthBackend,
+  FakeContent,
+  fakeFirestoreSource,
+  provideFakeSession,
+  toFirestore,
+} from './testing/fakes';
 import { makeContent, makeSeriesData } from './testing/series-data';
 
 const data = makeContent(
@@ -49,10 +55,7 @@ const SERIES = '/series/mi-serie';
 
 let harness: RouterTestingHarness;
 
-function configure(
-  content: SeriesData | (() => Promise<unknown>) = data,
-  backend = new FakeAuthBackend(),
-): FakeAuthBackend {
+function configure(content: FakeContent = data, backend = new FakeAuthBackend()): FakeAuthBackend {
   TestBed.configureTestingModule({
     providers: [provideRouter(routes, ...routerFeatures), provideFakeSession(content, backend)],
   });
@@ -106,8 +109,13 @@ describe('routes', () => {
     harness = undefined as unknown as RouterTestingHarness;
   });
 
-  describe('signed in', () => {
-    beforeEach(() => configure());
+  // The same pages must work whether the content comes from the old `content/series` document
+  // or from the new `series` collection.
+  describe.each([
+    ['content/series', (): FakeContent => data],
+    ['the series collection', (): FakeContent => fakeFirestoreSource(toFirestore(data))],
+  ])('signed in, reading %s', (_source, content) => {
+    beforeEach(() => configure(content()));
 
     const pages = [
       '/',
@@ -136,7 +144,10 @@ describe('routes', () => {
       await navigate(SERIES);
       await navigate(`${SERIES}/seasons/1`);
       await navigate(`${SERIES}/seasons/1/episodes/1`);
-      expect(TestBed.inject(SERIES_SOURCE).load).toHaveBeenCalledTimes(1);
+      const source = TestBed.inject(SERIES_SOURCE);
+      expect(source.loadCatalog).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(source.loadLegacy).mock.calls.length).toBeLessThanOrEqual(1);
+      expect(vi.mocked(source.loadSeasons).mock.calls.length).toBeLessThanOrEqual(1);
     });
 
     it('sends the login page to home', async () => {
@@ -225,8 +236,11 @@ describe('routes', () => {
         expect(hero(page)?.querySelector('img')?.getAttribute('src')).toBe(
           'images/series/otra.webp',
         );
-        expect(link(page, 'Ver ahora')?.getAttribute('href')).toBe(
-          '/series/otra/seasons/1/episodes/1',
+        // With the series collection, its seasons load in the background.
+        await vi.waitFor(() =>
+          expect(link(screen(), 'Ver ahora')?.getAttribute('href')).toBe(
+            '/series/otra/seasons/1/episodes/1',
+          ),
         );
         expect(dots(page).map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
       });
@@ -725,7 +739,10 @@ describe('routes', () => {
 
     it('never reads the content', async () => {
       const page = await navigate(`${SERIES}/seasons/1`);
-      expect(TestBed.inject(SERIES_SOURCE).load).not.toHaveBeenCalled();
+      const source = TestBed.inject(SERIES_SOURCE);
+      expect(source.loadCatalog).not.toHaveBeenCalled();
+      expect(source.loadSeasons).not.toHaveBeenCalled();
+      expect(source.loadLegacy).not.toHaveBeenCalled();
       expect(page.textContent).not.toContain('Mi Serie');
       expect(screen().textContent).not.toContain('Mi Sitio');
     });
@@ -736,6 +753,94 @@ describe('routes', () => {
       expect(page.querySelector('input[type="password"]')).not.toBeNull();
       expect(button(page, 'Ingresar')?.type).toBe('submit');
       expect(page.textContent).not.toMatch(/registr|crear cuenta/i);
+    });
+  });
+
+  describe('reading the series collection', () => {
+    const seasonCalls = () =>
+      vi.mocked(TestBed.inject(SERIES_SOURCE).loadSeasons).mock.calls.map(([id]) => id);
+
+    it('reads only the seasons of the series being shown', async () => {
+      configure(fakeFirestoreSource(toFirestore(data)));
+      const page = await navigate('/');
+      // The featured series, for "Ver ahora".
+      await vi.waitFor(() =>
+        expect(link(screen(), 'Ver ahora')?.getAttribute('href')).toBe(
+          `${SERIES}/seasons/1/episodes/1`,
+        ),
+      );
+      expect(seasonCalls()).toEqual(['mi-serie']);
+      expect(page.querySelectorAll('app-series-card')).toHaveLength(2);
+
+      await navigate('/series/otra');
+      expect(tabTitle()).toBe('Otra Serie');
+      expect(seasonCalls()).toEqual(['mi-serie', 'otra']);
+      expect(TestBed.inject(SERIES_SOURCE).loadLegacy).not.toHaveBeenCalled();
+    });
+
+    it('opens the series page from "Ver ahora" until the seasons are loaded', async () => {
+      const source = fakeFirestoreSource(toFirestore(data));
+      source.loadSeasons = vi.fn(() => new Promise<never>(() => undefined));
+      configure(source);
+      await navigate('/');
+      const watch = link(screen(), 'Ver ahora');
+      expect(watch?.getAttribute('href')).toBe(SERIES);
+      expect(watch?.getAttribute('aria-label')).toBe('Ver ahora: Mi Serie');
+    });
+
+    it('shows the counts of the series documents on the cards', async () => {
+      configure(fakeFirestoreSource(toFirestore(data)));
+      const page = await navigate('/');
+      expect(page.querySelector('app-series-card a')?.getAttribute('aria-label')).toBe(
+        'Mi Serie, 2 temporadas · 3 episodios',
+      );
+    });
+
+    it('hides series whose document says they have no episodes', async () => {
+      const fixture = toFirestore(data);
+      const [first, second] = fixture.series;
+      fixture.series = [
+        first,
+        { ...second, data: { ...(second.data as object), seasonCount: 0, episodeCount: 0 } },
+      ];
+      configure(fakeFirestoreSource(fixture));
+      const page = await navigate('/');
+      expect(page.querySelectorAll('app-series-card')).toHaveLength(1);
+      await navigate('/series/otra');
+      expect(screen().querySelector('app-not-found')).not.toBeNull();
+    });
+
+    it('shows the error with a retry button when the seasons fail, and recovers', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const fixture = toFirestore(data);
+      const source = fakeFirestoreSource(fixture);
+      let attempts = 0;
+      source.loadSeasons = vi.fn(async (id: string) => {
+        if (++attempts === 1) {
+          throw new ContentError('unavailable', 'offline');
+        }
+        return fixture.seasons[id] ?? [];
+      });
+      configure(source);
+      await navigate(`${SERIES}/seasons/2`);
+      const root = screen();
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain(
+        'No se pudo cargar el contenido',
+      );
+      expect(tabTitle()).toBe(LOAD_ERROR_TITLE);
+
+      button(root, 'Reintentar')?.click();
+      await vi.waitFor(() => expect(tabTitle()).toBe('El regreso · Mi Serie'));
+      expect(screen().querySelector('[role="alert"]')).toBeNull();
+    });
+
+    it('reads content/series while the collection cannot be read yet', async () => {
+      const source = fakeFirestoreSource(toFirestore(data), data);
+      source.loadCatalog = vi.fn(() => Promise.reject(new ContentError('denied', 'old rules')));
+      configure(source);
+      await navigate(`${SERIES}/seasons/2`);
+      expect(tabTitle()).toBe('El regreso · Mi Serie');
+      expect(source.loadSeasons).not.toHaveBeenCalled();
     });
   });
 

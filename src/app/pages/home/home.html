@@ -49,8 +49,8 @@
         }
         <a
           class="btn btn-primary mt-2 px-7"
-          [routerLink]="episodeLink(series.firstEpisode)"
-          [attr.aria-label]="'Ver ahora: ' + series.firstEpisode.name"
+          [routerLink]="watchNow().link"
+          [attr.aria-label]="watchNow().label"
         >
           <svg aria-hidden="true" viewBox="0 0 24 24" class="size-5" fill="currentColor">
             <path

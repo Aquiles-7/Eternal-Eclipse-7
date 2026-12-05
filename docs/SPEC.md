@@ -86,6 +86,37 @@ Para pasar al formato nuevo (recomendado: el `id` deja de depender del título),
 { "series": [ { "id": "mi-serie", "title": "…", "subtitle": "…", "synopsis": "…", "image": "…", "seasons": [ … ] } ] }
 ```
 
+### Modelo nuevo: documentos separados
+
+Detalle y panel de administración en `docs/ADMIN_SPEC.md`. La app ya lee este modelo; el panel y la importación desde `content/series` llegan en el segundo pull request.
+
+```
+settings/catalog                      title, updatedAt
+series/{seriesId}                     title, subtitle, synopsis, image, backdrop,
+                                      seasonCount, episodeCount, updatedAt
+series/{seriesId}/seasons/{number}    number, title, image, episodes[], updatedAt
+allowedUsers/{uid}                    enabled, admin
+```
+
+- `episodes[]`: `{ number, title, driveLink, image }`, como en el formato anterior.
+- `seriesId`: mismo formato que el `id` de antes, hasta 64 caracteres. Es el id del documento y va en la URL.
+- El id de una temporada es su número como texto (`"1"` a `"9999"`, sin ceros a la izquierda) y coincide con `number`.
+- `subtitle` se mantiene (ADMIN_SPEC no lo listaba; se agregó para no perder lo que hoy se muestra). `settings/catalog` también lleva `updatedAt`, para el control de cambios del panel. `settings/catalog` puede no existir: el nombre del sitio sale entonces de la primera serie.
+- `seasonCount` y `episodeCount` cuentan solo temporadas con episodios. Una serie con `episodeCount` 0 no se muestra fuera del panel.
+- `updatedAt` es la hora del servidor (`serverTimestamp()`); el backend la entrega en milisegundos.
+- Imágenes: vacías, `images/...` o `https://` (más estricto que en `content/series`).
+- Límites: títulos y subtítulos 200 caracteres, sinopsis 2000, imágenes y `driveLink` 500, hasta 500 episodios por temporada, números hasta 9999. Son `DOC_LIMITS` en `series-content.ts` y los mismos de `firestore.rules`.
+- `allowedUsers/{uid}`: el acceso depende solo de que exista. `admin` (booleano, `false` si falta) se usará en el panel; `enabled` es informativo.
+- Las series se ordenan por `id`.
+
+Carga:
+
+- Después del login: `settings/catalog` y la colección `series` (no las temporadas).
+- Serie o episodio: antes de abrir la página, `seasonsGuard` (`canActivateChild` del contenedor) lee las temporadas de esa serie una sola vez y las guarda en memoria. Si fallan, se ve el error con "Reintentar"; al ir a otra página el error desaparece.
+- Inicio: las temporadas de la serie destacada se leen en segundo plano para que "Ver ahora" abra su primer episodio; mientras tanto, lleva a la página de la serie.
+- Respaldo: si la colección `series` está vacía, o no se puede leer (`permission-denied`, porque las reglas nuevas todavía no están desplegadas), se lee `content/series` como antes y todo funciona igual. Otros errores no activan el respaldo.
+- Todo se valida al leer (`parseCatalog`, `parseSeasons`): un documento inválido muestra "El contenido tiene un formato inválido." y el detalle va a la consola.
+
 ### Nombres derivados
 
 - Código del episodio: `S<temporada>E<episodio>`, con cada número completado a dos dígitos como mínimo (`S02E16`, `S100E123`).
@@ -124,16 +155,25 @@ export interface Season {
   episodes: Episode[];
 }
 
-export interface Series {
+// Lo que necesita el inicio: sin temporadas, solo sus cantidades.
+export interface SeriesSummary {
   id: string; title: string; subtitle: string; synopsis: string; image: string;
   backdrop: string;      // vacío si el contenido no tiene
+  seasonCount: number;   // temporadas con episodios
+  episodeCount: number;
+}
+export interface Catalog { title: string; series: SeriesSummary[]; }
+
+export interface Series extends SeriesSummary {
   seasons: Season[];     // solo las que tienen episodios
   firstEpisode: Episode; // menor temporada y, dentro de ella, menor número
   latestEpisode: Episode; // mayor temporada y, dentro de ella, mayor número
 }
+
+// Documentos de Firestore (modelo nuevo): CatalogDoc, SeriesDoc, SeasonDoc.
 ```
 
-`SeriesService` es el único que maneja el contenido. Lo pide a `SERIES_SOURCE` (por defecto, `firebase-backend.ts`) después del login, lo valida con `parseSeriesContent`, lo guarda solo en memoria (signals) y lo borra al cerrar sesión o perder la sesión. Expone `status` (`idle`, `loading`, `ready`, `error`), `error` (mensaje para el usuario), `siteTitle` y `seriesList` (las series con episodios, en el orden del contenido). Arma códigos y nombres a partir de los números, descarta temporadas y series sin episodios, ordena temporadas y episodios numéricamente y busca series, temporadas y episodios.
+`SeriesService` es el único que maneja el contenido. Lo pide a `SERIES_SOURCE` (por defecto, `firebase-backend.ts`: `loadCatalog`, `loadSeasons` y `loadLegacy`) después del login, lo valida (`parseCatalog`, `parseSeasons` o `parseSeriesContent`), lo guarda solo en memoria (signals) y lo borra al cerrar sesión o perder la sesión. El contenido de `content/series` se convierte al mismo catálogo (`catalogFromContent`), así que las pantallas no saben de dónde vino. Expone `status` (`idle`, `loading`, `ready`, `error`), `error` (mensaje para el usuario), `siteTitle`, `seriesList` (las series con episodios, en el orden del catálogo), `loadSeasons(id)` (en segundo plano) y `ensureSeasons(id)` (para `seasonsGuard`, que muestra el error). `getSummary` devuelve una serie listada; `getSeries` y las demás búsquedas, solo cuando sus temporadas están cargadas. Arma códigos y nombres a partir de los números, descarta temporadas y series sin episodios, ordena temporadas y episodios numéricamente y busca series, temporadas y episodios.
 
 `parseSeriesContent` (en el código de la app, con tests) valida el contenido antes de usarlo: que `data` sea texto con JSON válido, campos y tipos de cada bloque, `id` de serie válido y sin repetir, números de temporada y de episodio enteros positivos, números de temporada sin repetir dentro de cada serie y de episodio sin repetir dentro de cada temporada (el fallo indica cuál, por ejemplo `series "mi-serie", season 2` o `series "mi-serie", S02E16`), `driveLink` vacío o válido y rutas de imagen (`image`, `backdrop`) vacías, relativas (sin `/` inicial) o `https://`. Convierte el formato viejo al nuevo. Si algo falla, el error lista todos los problemas (en la consola del navegador) y la página muestra un mensaje. Un test verifica que `series.example.json` sea válido.
 
@@ -148,7 +188,7 @@ export interface Series {
 | `/series/:seriesId/seasons/:seasonNumber/episodes/:episodeNumber` | Reproductor del episodio, con su nombre, "Volver", "Anterior" y "Siguiente", y la lista de episodios de la serie debajo |
 | `**` | Página no encontrada (también para series, temporadas o episodios inexistentes), con botón "Volver" |
 
-Todas las rutas salvo `/login` son hijas de `shell` y pasan por `authGuard`, que corre en cada navegación. Usar `withComponentInputBinding()` y carga diferida con `loadComponent`. Los enlaces se arman con `services/display.ts`.
+Todas las rutas salvo `/login` son hijas de `shell` y pasan por `authGuard` y `seasonsGuard` (temporadas de la serie de la URL), que corren en cada navegación. Usar `withComponentInputBinding()` y carga diferida con `loadComponent`. Los enlaces se arman con `services/display.ts`.
 
 La serie y la serie con temporada son **una sola ruta** (`seriesPageMatcher` en `app.routes.ts`): así, cambiar de temporada reutiliza la página y su fondo en lugar de crearla de nuevo.
 
@@ -182,15 +222,19 @@ Se arma en tiempo de ejecución a partir del contenido:
 - Después del login se abre `redirect` si es una ruta interna (`/...`, no `//...` ni `/login`); si no, `/`.
 - Mientras se resuelve la sesión o se carga el contenido, `App` muestra "Cargando…".
 - Al cerrar sesión (o si se pierde la sesión) se borra el contenido de memoria y se va a `/login`. Una carga que termina después de cerrar sesión se descarta.
-- Firestore usa caché solo en memoria con recolección inmediata y la lectura se hace siempre del servidor (`getDocFromServer`): el contenido no queda guardado en el dispositivo.
+- Firestore usa caché solo en memoria con recolección inmediata y la lectura se hace siempre del servidor (`getDocFromServer`, `getDocsFromServer`): el contenido no queda guardado en el dispositivo.
 - Errores al cargar, con botón "Reintentar": sin permiso ("Tu cuenta no tiene acceso al contenido."), documento inexistente ("No se encontró el contenido."), formato inválido ("El contenido tiene un formato inválido.") y otros ("No se pudo cargar el contenido. Revisá tu conexión e intentá de nuevo.").
 - Errores del login: credenciales incorrectas, demasiados intentos, sin conexión y genérico. Campos vacíos se avisan sin llamar a Firebase.
 
 ### Reglas de Firestore (`firestore.rules`)
 
-- `content/series`: lectura solo si `request.auth != null` y existe `allowedUsers/{uid}`. Sin escritura desde el cliente.
-- Todo lo demás, incluido `allowedUsers`, denegado.
-- El contenido y `allowedUsers` se editan desde la consola de Firebase.
+- `isAllowed()`: sesión iniciada y existe `allowedUsers/{uid}`. `isAdmin()`: además, `admin == true` (booleano).
+- `settings/catalog`, `series/{seriesId}` y `series/{seriesId}/seasons/{number}`: lectura con `isAllowed()`; escritura solo con `isAdmin()` y datos válidos (campos permitidos, tipos, longitudes, formato del id, `number` igual al id, hasta 500 episodios, `updatedAt == request.time`, la serie de una temporada tiene que existir).
+- `allowedUsers/{uid}`: solo `get` del propio documento; nadie lista ni escribe.
+- `content/series` (temporal, hasta importar): lectura con `isAllowed()`; nadie escribe.
+- Todo lo demás, denegado. Detalle en `docs/SECURITY.md` (S-04).
+- `allowedUsers` y `admin` se editan solo desde la consola de Firebase.
+- Tests con el emulador: `npm run test:rules` (necesita Java y la CLI de Firebase; el proyecto `demo-eternal-eclipse` no toca el real).
 
 ## Pantallas
 
@@ -208,7 +252,7 @@ Se arma en tiempo de ejecución a partir del contenido:
 
 ### Inicio
 
-- Destacado grande con una serie: fondo (`backdrop`, si no `image`, si no degradado) con degradados desde la izquierda y desde abajo, subtítulo, título grande en mayúsculas, sinopsis (máximo 3 líneas) y el botón rojo "Ver ahora", que abre el primer episodio de esa serie.
+- Destacado grande con una serie: fondo (`backdrop`, si no `image`, si no degradado) con degradados desde la izquierda y desde abajo, subtítulo, título grande en mayúsculas, sinopsis (máximo 3 líneas) y el botón rojo "Ver ahora", que abre el primer episodio de esa serie (con el modelo nuevo, la página de la serie hasta que sus temporadas se cargan en segundo plano).
 - Con varias series, el destacado es un carrusel (`aria-roledescription="carrusel"`) que empieza en la primera serie y no rota solo. Se cambia de serie con:
   - Flechas grandes a los dos lados, centradas en vertical, también en el celular: círculos oscuros semitransparentes de 48 px (56 px desde `sm`), rojos al pasar el cursor o con el foco. Se llaman "Serie anterior: <serie>" y "Serie siguiente: <serie>". El texto del destacado deja lugar a los costados para que las flechas no lo tapen.
   - Los puntos abajo a la derecha (botones con "Mostrar <serie>" y `aria-pressed`).
@@ -216,7 +260,7 @@ Se arma en tiempo de ejecución a partir del contenido:
   - Un deslizamiento horizontal con el dedo o un lápiz (al menos 50 px y más horizontal que vertical): hacia la izquierda, la siguiente; hacia la derecha, la anterior. El scroll vertical y el zoom con dos dedos siguen funcionando; arrastrar con el mouse no cambia la serie.
 - La lista es circular: después de la última serie viene la primera, y antes de la primera, la última.
 - Con una sola serie no hay flechas, puntos, teclas ni deslizamiento.
-- Debajo, la fila "Series": tarjetas horizontales 16:9 (imagen, título y cantidad de temporadas y episodios) que llevan a `/series/<id>`, con flechas para desplazarla.
+- Debajo, la fila "Series": tarjetas horizontales 16:9 (imagen, título y cantidad de temporadas y episodios, de `seasonCount` y `episodeCount`) que llevan a `/series/<id>`, con flechas para desplazarla.
 - Sin episodios en ninguna serie, se muestra el nombre del sitio y "Todavía no hay episodios.".
 
 ### Serie
@@ -324,13 +368,16 @@ Nunito (Google Fonts) para el texto, en 400, 600 y 800. Oswald (Google Fonts, 50
 - [x] Diseño de catálogo de streaming: barra lateral, inicio con destacado y fila "Series", página de la serie con temporadas y fila de episodios, `backdrop` opcional, acento rojo (reemplaza el estilo de vidrio azul)
 - [x] Reproductor: "Anterior" y "Siguiente" en el orden de la serie, reproductor del tamaño de la pantalla y lista de episodios con selector de temporadas debajo
 - [x] Temporadas en orden ascendente con la de menor número seleccionada, flechas en el destacado del inicio y tarjetas que se elevan y crecen
+- [x] Modelo nuevo en Firestore (`settings/catalog`, `series`, `seasons`), reglas con tests en el emulador y lectura con respaldo en `content/series` (`docs/ADMIN_SPEC.md`, PR 1)
+- [ ] Panel de administración, importar y exportar (`docs/ADMIN_SPEC.md`, PR 2)
+- [ ] Quitar `content/series` (reglas, respaldo y formato viejo) cuando el contenido esté importado
 - [ ] Opcional: pasar `content/series` en Firestore al formato de varias series (ver "Formato viejo")
 - [ ] Completar `firebase.config.ts` con el `firebaseConfig` del proyecto
 - [ ] En la consola: crear usuarios, documentos `allowedUsers/{uid}` y `content/series`, y desactivar el registro
 
 ## Terminado cuando
 
-- `npm test` y `npm run build` pasan.
+- `npm test` y `npm run build` pasan (y `npm run test:rules`, si se cambian las reglas).
 - Sin sesión, cualquier ruta lleva a `/login` y el contenido no se pide ni está en el bundle.
 - Un usuario sin `allowedUsers/{uid}` ve "Tu cuenta no tiene acceso al contenido.".
 - Al cerrar sesión se vuelve a `/login` y el contenido se borra de memoria.

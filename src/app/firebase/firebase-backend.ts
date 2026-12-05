@@ -13,14 +13,21 @@ import {
   signOut as firebaseSignOut,
 } from 'firebase/auth';
 import {
+  DocumentSnapshot,
+  QuerySnapshot,
+  Timestamp,
+  collection,
   doc,
   getDocFromServer,
+  getDocsFromServer,
   initializeFirestore,
   memoryEagerGarbageCollector,
   memoryLocalCache,
 } from 'firebase/firestore';
 import { ContentError } from '../services/content-error';
 import type { AuthUser } from '../services/auth.service';
+import type { RawDoc } from '../services/series-content';
+import type { CatalogSnapshot } from '../services/series.service';
 import { firebaseConfig } from './firebase.config';
 
 const app = initializeApp(firebaseConfig);
@@ -36,8 +43,12 @@ const firestore = initializeFirestore(app, {
   localCache: memoryLocalCache({ garbageCollector: memoryEagerGarbageCollector() }),
 });
 
-/** Firestore document holding the series JSON (field `data`). */
+/** Old single document holding the whole content as JSON (field `data`); read as a fallback. */
 export const CONTENT_DOC_PATH = 'content/series';
+/** Site title. */
+export const CATALOG_DOC_PATH = 'settings/catalog';
+/** One document per series; its seasons live in the `seasons` subcollection. */
+export const SERIES_COLLECTION = 'series';
 
 function toAuthUser(user: User | null): AuthUser | null {
   return user ? { uid: user.uid, email: user.email } : null;
@@ -56,23 +67,72 @@ export function signOut(): Promise<void> {
   return firebaseSignOut(auth);
 }
 
-/** Reads the raw `data` field of `content/series`, always from the server. */
-export async function loadSeriesData(): Promise<unknown> {
+/**
+ * Runs a read and turns Firebase errors into a `ContentError`: `denied` for missing permission,
+ * `unavailable` for anything else.
+ */
+async function read<T>(what: string, run: () => Promise<T>): Promise<T> {
   try {
-    const snapshot = await getDocFromServer(doc(firestore, CONTENT_DOC_PATH));
-    if (!snapshot.exists()) {
-      throw new ContentError('missing', `${CONTENT_DOC_PATH} does not exist`);
-    }
-    return snapshot.get('data');
+    return await run();
   } catch (error) {
     if (error instanceof ContentError) {
       throw error;
     }
     const denied = error instanceof FirebaseError && error.code === 'permission-denied';
-    throw new ContentError(
-      denied ? 'denied' : 'unavailable',
-      `Could not read ${CONTENT_DOC_PATH}`,
-      { cause: error },
-    );
+    throw new ContentError(denied ? 'denied' : 'unavailable', `Could not read ${what}`, {
+      cause: error,
+    });
   }
+}
+
+/** Document fields with Firestore timestamps turned into milliseconds. */
+function plainData(snapshot: DocumentSnapshot): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(snapshot.data() ?? {}).map(([key, value]) => [
+      key,
+      value instanceof Timestamp ? value.toMillis() : value,
+    ]),
+  );
+}
+
+function toRawDocs(snapshot: QuerySnapshot): RawDoc[] {
+  return snapshot.docs.map((item) => ({ id: item.id, data: plainData(item) }));
+}
+
+/** Reads the raw `data` field of `content/series`, always from the server. */
+export function loadSeriesData(): Promise<unknown> {
+  return read(CONTENT_DOC_PATH, async () => {
+    const snapshot = await getDocFromServer(doc(firestore, CONTENT_DOC_PATH));
+    if (!snapshot.exists()) {
+      throw new ContentError('missing', `${CONTENT_DOC_PATH} does not exist`);
+    }
+    return snapshot.get('data');
+  });
+}
+
+/**
+ * Reads `settings/catalog` (`undefined` when it does not exist) and every document of the
+ * `series` collection, always from the server.
+ */
+export function loadCatalog(): Promise<CatalogSnapshot> {
+  return read(`${CATALOG_DOC_PATH} and ${SERIES_COLLECTION}`, async () => {
+    const [settings, series] = await Promise.all([
+      getDocFromServer(doc(firestore, CATALOG_DOC_PATH)),
+      getDocsFromServer(collection(firestore, SERIES_COLLECTION)),
+    ]);
+    return {
+      settings: settings.exists() ? plainData(settings) : undefined,
+      series: toRawDocs(series),
+    };
+  });
+}
+
+/** Reads the season documents of one series, always from the server. */
+export function loadSeasons(seriesId: string): Promise<RawDoc[]> {
+  const path = `${SERIES_COLLECTION}/${seriesId}/seasons`;
+  return read(path, async () =>
+    toRawDocs(
+      await getDocsFromServer(collection(firestore, SERIES_COLLECTION, seriesId, 'seasons')),
+    ),
+  );
 }

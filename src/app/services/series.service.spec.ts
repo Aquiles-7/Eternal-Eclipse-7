@@ -1,12 +1,19 @@
 import { TestBed } from '@angular/core/testing';
 import { SeriesData } from '../models/series.model';
-import { FakeAuthBackend, provideFakeSession } from '../testing/fakes';
+import {
+  FakeAuthBackend,
+  fakeFirestoreSource,
+  provideFakeSession,
+  toFirestore,
+} from '../testing/fakes';
 import { makeContent, makeSeries, makeSeriesData } from '../testing/series-data';
 import { AuthService } from './auth.service';
 import { ContentError } from './content-error';
+import { RawDoc } from './series-content';
 import {
   SERIES_SOURCE,
   SeriesService,
+  SeriesSource,
   adjacentEpisodes,
   buildSeasons,
   buildSeries,
@@ -182,7 +189,7 @@ describe('SeriesService', () => {
       expect(service.status()).toBe('idle');
       expect(service.seriesList()).toEqual([]);
       expect(service.siteTitle()).toBe('');
-      expect(source.load).not.toHaveBeenCalled();
+      expect(source.loadLegacy).not.toHaveBeenCalled();
 
       const loading = service.load();
       expect(service.status()).toBe('loading');
@@ -195,7 +202,7 @@ describe('SeriesService', () => {
       const { service, source } = setup();
       await Promise.all([service.load(), service.load()]);
       await service.load();
-      expect(source.load).toHaveBeenCalledTimes(1);
+      expect(source.loadLegacy).toHaveBeenCalledTimes(1);
     });
 
     it.each([
@@ -263,6 +270,8 @@ describe('SeriesService', () => {
       let resolve!: (value: string) => void;
       const { service } = setup(() => new Promise((r) => (resolve = r)));
       const loading = service.load();
+      // `content/series` is read once the (empty) collection has been read.
+      await vi.waitFor(() => expect(resolve).toBeTypeOf('function'));
       service.clear();
       resolve(JSON.stringify(data));
       expect(await loading).toBe(false);
@@ -353,5 +362,182 @@ describe('SeriesService', () => {
     expect(service.seriesList()).toEqual([]);
     expect(service.siteTitle()).toBe('Mi Serie');
     expect(service.getSeries('serie')).toBeUndefined();
+  });
+});
+
+describe('SeriesService with the series collection', () => {
+  const data = makeContent(
+    [
+      {
+        id: 'mi-serie',
+        title: 'Mi Serie',
+        seasons: [
+          { number: 2, episodes: [1, 2] },
+          { number: 1, episodes: [1] },
+        ],
+      },
+      { id: 'otra', title: 'Otra', seasons: [{ number: 1, episodes: [3] }] },
+    ],
+    'Mi Sitio',
+  );
+
+  function setup(source: SeriesSource = fakeFirestoreSource(toFirestore(data))) {
+    TestBed.configureTestingModule({ providers: provideFakeSession(source) });
+    return { service: TestBed.inject(SeriesService), source };
+  }
+
+  it('reads the catalog from the collection and leaves content/series alone', async () => {
+    const { service, source } = setup();
+    expect(await service.load()).toBe(true);
+    expect(service.siteTitle()).toBe('Mi Sitio');
+    expect(service.seriesList().map((s) => [s.id, s.seasonCount, s.episodeCount])).toEqual([
+      ['mi-serie', 2, 3],
+      ['otra', 1, 1],
+    ]);
+    expect(source.loadLegacy).not.toHaveBeenCalled();
+    expect(source.loadSeasons).not.toHaveBeenCalled();
+  });
+
+  it('uses the first series title when settings/catalog is missing', async () => {
+    const fixture = { ...toFirestore(data), settings: undefined };
+    const { service } = setup(fakeFirestoreSource(fixture));
+    await service.load();
+    expect(service.siteTitle()).toBe('Mi Serie');
+  });
+
+  it('loads the seasons of a series on demand, once', async () => {
+    const { service, source } = setup();
+    await service.load();
+    expect(service.getSummary('mi-serie')?.title).toBe('Mi Serie');
+    expect(service.getSeries('mi-serie')).toBeUndefined();
+
+    await Promise.all([service.loadSeasons('mi-serie'), service.loadSeasons('mi-serie')]);
+    expect(await service.loadSeasons('mi-serie')).toBe(true);
+    expect(source.loadSeasons).toHaveBeenCalledTimes(1);
+    expect(service.getSeries('mi-serie')?.seasons.map((s) => s.number)).toEqual([1, 2]);
+    expect(service.findEpisode('mi-serie', 2, 2)?.name).toBe('Mi Serie - S02E02');
+    expect(service.getSeries('otra')).toBeUndefined();
+  });
+
+  it('hides series whose document has no episodes', async () => {
+    const fixture = toFirestore(data);
+    fixture.series[1] = {
+      ...fixture.series[1],
+      data: { ...(fixture.series[1].data as object), episodeCount: 0 },
+    };
+    const { service } = setup(fakeFirestoreSource(fixture));
+    await service.load();
+    expect(service.seriesList().map((s) => s.id)).toEqual(['mi-serie']);
+    await service.ensureSeasons('otra');
+    expect(service.getSeries('otra')).toBeUndefined();
+  });
+
+  it.each([
+    ['empty', () => Promise.resolve({ settings: undefined, series: [] })],
+    ['not readable', () => Promise.reject(new ContentError('denied', 'old rules'))],
+  ])('falls back to content/series while the collection is %s', async (_case, loadCatalog) => {
+    const legacy = makeSeriesData([{ number: 1, episodes: [1] }], { id: 'vieja', title: 'Vieja' });
+    const source = fakeFirestoreSource(toFirestore(data), legacy);
+    source.loadCatalog = vi.fn(loadCatalog);
+    const { service } = setup(source);
+    expect(await service.load()).toBe(true);
+    expect(source.loadLegacy).toHaveBeenCalledTimes(1);
+    expect(service.seriesList().map((s) => s.id)).toEqual(['vieja']);
+    // Everything is already loaded from the single document.
+    expect(service.getSeries('vieja')?.firstEpisode.code).toBe('S01E01');
+    expect(await service.loadSeasons('vieja')).toBe(true);
+    expect(source.loadSeasons).not.toHaveBeenCalled();
+  });
+
+  it('reports no access when neither source can be read', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const source = fakeFirestoreSource(toFirestore(data));
+    source.loadCatalog = vi.fn(() => Promise.reject(new ContentError('denied', 'x')));
+    source.loadLegacy = vi.fn(() => Promise.reject(new ContentError('denied', 'x')));
+    const { service } = setup(source);
+    expect(await service.load()).toBe(false);
+    expect(service.error()).toBe('Tu cuenta no tiene acceso al contenido.');
+  });
+
+  it('does not fall back when the collection fails for another reason', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const source = fakeFirestoreSource(toFirestore(data), data);
+    source.loadCatalog = vi.fn(() => Promise.reject(new ContentError('unavailable', 'offline')));
+    const { service } = setup(source);
+    expect(await service.load()).toBe(false);
+    expect(source.loadLegacy).not.toHaveBeenCalled();
+    expect(service.status()).toBe('error');
+  });
+
+  it('reports an invalid series document', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const fixture = toFirestore(data);
+    fixture.series[0] = { id: 'mi-serie', data: { title: 'Sin campos' } };
+    const { service } = setup(fakeFirestoreSource(fixture));
+    expect(await service.load()).toBe(false);
+    expect(service.error()).toBe('El contenido tiene un formato inválido.');
+  });
+
+  describe('ensureSeasons', () => {
+    it('shows a failure as the content error and clears it on the next page', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const source = fakeFirestoreSource(toFirestore(data));
+      source.loadSeasons = vi.fn(() => Promise.reject(new ContentError('unavailable', 'x')));
+      const { service } = setup(source);
+      await service.load();
+
+      await service.ensureSeasons('mi-serie');
+      expect(service.status()).toBe('error');
+      expect(service.error()).toBe(
+        'No se pudo cargar el contenido. Revisá tu conexión e intentá de nuevo.',
+      );
+
+      await service.ensureSeasons(null);
+      expect(service.status()).toBe('ready');
+      expect(service.error()).toBe('');
+    });
+
+    it('reports invalid season documents', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const fixture = toFirestore(data);
+      fixture.seasons['mi-serie'] = [{ id: '1', data: { number: 2 } }];
+      const { service } = setup(fakeFirestoreSource(fixture));
+      await service.load();
+      await service.ensureSeasons('mi-serie');
+      expect(service.error()).toBe('El contenido tiene un formato inválido.');
+    });
+
+    it('does not read anything for an unknown series', async () => {
+      const { service, source } = setup();
+      await service.load();
+      await service.ensureSeasons('nada');
+      expect(source.loadSeasons).not.toHaveBeenCalled();
+      expect(service.status()).toBe('ready');
+    });
+
+    it('discards seasons that arrive after clearing', async () => {
+      let resolve!: (docs: RawDoc[]) => void;
+      const source = fakeFirestoreSource(toFirestore(data));
+      source.loadSeasons = vi.fn(() => new Promise<RawDoc[]>((r) => (resolve = r)));
+      const { service } = setup(source);
+      await service.load();
+      const loading = service.ensureSeasons('mi-serie');
+      await vi.waitFor(() => expect(resolve).toBeTypeOf('function'));
+      service.clear();
+      resolve(toFirestore(data).seasons['mi-serie']);
+      await loading;
+      expect(service.status()).toBe('idle');
+      expect(service.error()).toBe('');
+      expect(service.getSeries('mi-serie')).toBeUndefined();
+    });
+  });
+
+  it('forgets the catalog and the seasons on sign-out', async () => {
+    const { service } = setup();
+    await service.load();
+    await service.loadSeasons('mi-serie');
+    await TestBed.inject(AuthService).logout();
+    expect(service.seriesList()).toEqual([]);
+    expect(service.getSeries('mi-serie')).toBeUndefined();
   });
 });

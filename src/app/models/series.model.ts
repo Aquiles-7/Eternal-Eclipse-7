@@ -1,4 +1,4 @@
-/** Raw episode as stored inside its season in the content (`content/series`, field `data`). */
+/** Raw episode as stored inside its season (in `content/series` or in a season document). */
 export interface EpisodeEntry {
   /** Episode number within its season. */
   number: number;
@@ -37,6 +37,57 @@ export interface SeriesData {
   series: SeriesEntry[];
 }
 
+/**
+ * `settings/catalog` in Firestore. `updatedAt` is in milliseconds (the backend converts the
+ * Firestore timestamp); it may be missing on a document created in the console.
+ */
+export interface CatalogDoc {
+  /** Logo and home tab title. When empty, the first series title is used. */
+  title: string;
+  updatedAt?: number;
+}
+
+/** `series/{seriesId}` in Firestore, without its seasons (they live in a subcollection). */
+export interface SeriesDoc {
+  title: string;
+  subtitle: string;
+  synopsis: string;
+  image: string;
+  backdrop: string;
+  /** Seasons with at least one episode. */
+  seasonCount: number;
+  /** Episodes in all its seasons. A series with 0 is not shown outside the admin panel. */
+  episodeCount: number;
+  /** Milliseconds since the epoch. */
+  updatedAt: number;
+}
+
+/** `series/{seriesId}/seasons/{number}` in Firestore; the document id is `number` as text. */
+export interface SeasonDoc extends SeasonEntry {
+  /** Milliseconds since the epoch. */
+  updatedAt: number;
+}
+
+/** What the home page needs from a series: no seasons, only their counts. */
+export interface SeriesSummary {
+  id: string;
+  title: string;
+  subtitle: string;
+  synopsis: string;
+  image: string;
+  /** Empty when the content has none. */
+  backdrop: string;
+  seasonCount: number;
+  episodeCount: number;
+}
+
+/** The catalog: site title and every series (with or without episodes), in display order. */
+export interface Catalog {
+  /** Root title as stored; may be empty. */
+  title: string;
+  series: SeriesSummary[];
+}
+
 /** Episode enriched with the data derived from its numbers and its series. */
 export interface Episode {
   seriesId: string;
@@ -60,15 +111,8 @@ export interface Season {
   episodes: Episode[];
 }
 
-/** Displayed series: only seasons with episodes, and at least one of them. */
-export interface Series {
-  id: string;
-  title: string;
-  subtitle: string;
-  synopsis: string;
-  image: string;
-  /** Empty when the content has none. */
-  backdrop: string;
+/** Displayed series once its seasons are loaded: only seasons with episodes, at least one. */
+export interface Series extends SeriesSummary {
   seasons: Season[];
   /** Lowest season, then lowest episode number. */
   firstEpisode: Episode;

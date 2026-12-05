@@ -1,9 +1,9 @@
-import { Component, computed, inject, linkedSignal } from '@angular/core';
+import { Component, computed, effect, inject, linkedSignal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { MediaImage } from '../../components/media-image/media-image';
 import { ScrollRow } from '../../components/scroll-row/scroll-row';
 import { SeriesCard } from '../../components/series-card/series-card';
-import { episodeLink, seriesBackdrop } from '../../services/display';
+import { episodeLink, seriesBackdrop, seriesLink } from '../../services/display';
 import { SeriesService } from '../../services/series.service';
 
 /** Shortest horizontal swipe, in pixels, that changes the featured series. */
@@ -45,6 +45,31 @@ export class Home {
     const series = this.featured();
     return series ? seriesBackdrop(series) : '';
   });
+
+  /**
+   * "Ver ahora": the first episode of the featured series once its seasons are loaded (they are
+   * loaded in the background); until then, the series page.
+   */
+  protected readonly watchNow = computed(() => {
+    const series = this.featured();
+    if (!series) {
+      return { link: [] as (string | number)[], label: '' };
+    }
+    const first = this.content.getSeries(series.id)?.firstEpisode;
+    return first
+      ? { link: episodeLink(first), label: `Ver ahora: ${first.name}` }
+      : { link: seriesLink(series.id), label: `Ver ahora: ${series.title}` };
+  });
+
+  constructor() {
+    // Only when the featured series changes (not when the loaded seasons do).
+    effect(() => {
+      const series = this.featured();
+      if (series) {
+        untracked(() => void this.content.loadSeasons(series.id));
+      }
+    });
+  }
 
   /** Where a touch or pen swipe started; `null` when none is in progress. */
   private swipeStart: { x: number; y: number } | null = null;
@@ -97,6 +122,4 @@ export class Home {
   protected onPointerCancel(): void {
     this.swipeStart = null;
   }
-
-  protected readonly episodeLink = episodeLink;
 }
