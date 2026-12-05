@@ -386,6 +386,7 @@ Nunito (Google Fonts) para el texto, en 400, 600 y 800. Oswald (Google Fonts, 50
 - Sin contraseñas, tokens ni claves de servicio en el código.
 - Cabeceras de seguridad en todas las rutas, incluida una CSP que solo permite el propio sitio, Firebase Authentication, Firestore, Drive (iframe) y Google Fonts. El build de producción no incrusta CSS crítico, porque eso agrega un script inline. Detalle y hallazgos en `docs/SECURITY.md`.
 - Los workflows fijan las acciones por SHA y declaran permisos mínimos.
+- Caché del navegador: Hosting elige las cabeceras por la ruta pedida, no por el archivo al que reescribe, así que `/`, `/series/...` y las demás rutas de la app también son `index.html`. Por eso `Cache-Control: no-cache` va en `**` (todas las respuestas, el navegador revalida el HTML en cada carga) y la regla siguiente pone `public, max-age=31536000, immutable` a `**/*.@(js|css|svg|woff2)` (archivos con hash en el nombre). Firebase no documenta cómo combina dos reglas que fijan la misma cabecera; se observa que gana la última, por eso la de los assets va después. El HTML queda en `no-cache` en cualquier caso, porque ninguna otra regla coincide con sus rutas. Lo verifica `hosting-config.spec.ts`.
 
 ## Tareas
 

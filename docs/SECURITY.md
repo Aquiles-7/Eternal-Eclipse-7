@@ -114,6 +114,7 @@ Antes solo había `Cache-Control` y la HSTS que agrega Firebase. Ahora `firebase
 - Verificado: se sirvió el build con estas cabeceras y se abrió en Chrome headless. La ruta protegida lleva al login y no hubo violaciones de CSP. Un control con `script-src 'none'` sí registró la violación, así que la prueba las detecta.
 - Falta verificar en la vista previa del PR: iniciar sesión, cargar el contenido y reproducir un video. Esas llamadas no se pudieron probar sin credenciales.
 - Si se activa reCAPTCHA, App Check u otro proveedor de login, hay que ampliar la CSP.
+- Caché: `no-cache` antes se aplicaba solo a `/index.html`, pero Hosting elige las cabeceras por la ruta pedida, así que `/` y las rutas de la app (reescritas a `index.html`) no lo recibían. Después de un despliegue, el navegador podía usar un `index.html` viejo que pide archivos con hash que ya no existen, y la página quedaba en blanco. Ahora `no-cache` va en todas las rutas y los assets con hash siguen con `public, max-age=31536000, immutable` (regla posterior). La CSP y las demás cabeceras no cambiaron. Verificar en la vista previa con `curl -I` sobre `/`, una ruta de la app y un `main-*.js` (el emulador de Hosting no aplica las cabeceras de `firebase.json`).
 
 ### S-10. Script inline del CSS crítico (Baja, Corregido)
 
