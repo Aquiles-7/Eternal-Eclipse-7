@@ -5,7 +5,9 @@
 import { FirebaseError, initializeApp } from 'firebase/app';
 import {
   User,
-  getAuth,
+  browserLocalPersistence,
+  indexedDBLocalPersistence,
+  initializeAuth,
   onAuthStateChanged,
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
@@ -22,7 +24,12 @@ import type { AuthUser } from '../services/auth.service';
 import { firebaseConfig } from './firebase.config';
 
 const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
+// Same persistence as getAuth(), but without the popup/redirect resolver: email and password
+// sign-in does not need it, and leaving it out avoids loading Google scripts and an auth iframe
+// (smaller bundle and a stricter Content-Security-Policy).
+const auth = initializeAuth(app, {
+  persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+});
 // Memory-only cache with eager garbage collection: documents are not persisted on the device
 // and are dropped from the cache as soon as the read finishes.
 const firestore = initializeFirestore(app, {
