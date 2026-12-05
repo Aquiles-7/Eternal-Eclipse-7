@@ -1,8 +1,15 @@
 import example from '../data/series.example.json';
+import { TEST_UPDATED_AT, toFirestore } from '../testing/fakes';
 import { makeContent, makeSeries, makeSeriesData } from '../testing/series-data';
 import { ContentError } from './content-error';
 import {
   IMAGE_PATH_PATTERN,
+  catalogFromContent,
+  parseCatalog,
+  parseSeasons,
+  validateCatalogDoc,
+  validateSeasonDoc,
+  validateSeriesDoc,
   SERIES_ID_PATTERN,
   findRepeatedNumbers,
   legacySeriesId,
@@ -274,4 +281,241 @@ describe('IMAGE_PATH_PATTERN', () => {
       expect(path).not.toMatch(IMAGE_PATH_PATTERN);
     },
   );
+});
+
+describe('Firestore documents', () => {
+  const series = (data: Record<string, unknown> = {}) => ({
+    title: 'Mi Serie',
+    subtitle: '',
+    synopsis: '',
+    image: '',
+    backdrop: '',
+    seasonCount: 1,
+    episodeCount: 2,
+    updatedAt: TEST_UPDATED_AT,
+    ...data,
+  });
+  const episode = (data: Record<string, unknown> = {}) => ({
+    number: 1,
+    title: '',
+    driveLink: '',
+    image: '',
+    ...data,
+  });
+  const season = (data: Record<string, unknown> = {}) => ({
+    number: 1,
+    title: '',
+    image: '',
+    episodes: [episode(), episode({ number: 2 })],
+    updatedAt: TEST_UPDATED_AT,
+    ...data,
+  });
+
+  describe('validateCatalogDoc', () => {
+    it('accepts a title, with or without updatedAt', () => {
+      expect(validateCatalogDoc({ title: 'Mi Sitio', updatedAt: TEST_UPDATED_AT })).toEqual([]);
+      expect(validateCatalogDoc({ title: '' })).toEqual([]);
+    });
+
+    it.each([
+      [null, 'settings/catalog: not an object'],
+      [{}, 'settings/catalog: missing "title"'],
+      [{ title: 1 }, 'settings/catalog: "title" is not text'],
+      [{ title: 'x'.repeat(201) }, 'settings/catalog: "title" is longer than 200 characters'],
+      [{ title: '', admin: true }, 'settings/catalog: unexpected "admin"'],
+      [{ title: '', updatedAt: 'ayer' }, 'settings/catalog: "updatedAt" is not a timestamp'],
+    ])('rejects %j', (value, problem) => {
+      expect(validateCatalogDoc(value)).toEqual([problem]);
+    });
+  });
+
+  describe('validateSeriesDoc', () => {
+    it('accepts a valid document', () => {
+      expect(validateSeriesDoc('mi-serie', series())).toEqual([]);
+      expect(
+        validateSeriesDoc(
+          'serie-2',
+          series({ image: 'images/series/a.webp', backdrop: 'https://example.com/b.webp' }),
+        ),
+      ).toEqual([]);
+    });
+
+    it.each(['Mi-Serie', 'mi_serie', '-mi', 'mi--serie', '', 'a'.repeat(65)])(
+      'rejects the id %j',
+      (id) => {
+        expect(validateSeriesDoc(id, series())).toEqual([`series/${id}: invalid id`]);
+      },
+    );
+
+    it.each([
+      [{ title: '  ' }, 'empty "title"'],
+      [{ title: 3 }, '"title" is not text'],
+      [{ subtitle: 'x'.repeat(201) }, '"subtitle" is longer than 200 characters'],
+      [{ synopsis: 'x'.repeat(2001) }, '"synopsis" is longer than 2000 characters'],
+      [{ image: '/images/a.webp' }, 'invalid "image"'],
+      [{ image: 'img/a.webp' }, 'invalid "image"'],
+      [{ backdrop: 'http://example.com/a.webp' }, 'invalid "backdrop"'],
+      [{ seasonCount: -1 }, '"seasonCount" is not an integer from 0 to 100000'],
+      [{ episodeCount: 1.5 }, '"episodeCount" is not an integer from 0 to 100000'],
+      [{ episodeCount: '2' }, '"episodeCount" is not an integer from 0 to 100000'],
+      [{ updatedAt: null }, '"updatedAt" is not a timestamp'],
+      [{ extra: '' }, 'unexpected "extra"'],
+    ])('rejects %j', (change, problem) => {
+      expect(validateSeriesDoc('mi-serie', series(change))).toEqual([
+        `series/mi-serie: ${problem}`,
+      ]);
+    });
+
+    it('requires every field', () => {
+      const { subtitle: _subtitle, updatedAt: _updatedAt, ...rest } = series();
+      expect(validateSeriesDoc('mi-serie', rest)).toEqual([
+        'series/mi-serie: missing "subtitle"',
+        'series/mi-serie: missing "updatedAt"',
+      ]);
+    });
+  });
+
+  describe('validateSeasonDoc', () => {
+    const label = 'series/mi-serie/seasons/1';
+
+    it('accepts a valid document, also without episodes', () => {
+      expect(validateSeasonDoc('mi-serie', '1', season())).toEqual([]);
+      expect(validateSeasonDoc('mi-serie', '12', season({ number: 12, episodes: [] }))).toEqual([]);
+    });
+
+    it.each(['0', '01', 'uno', '10000', ''])('rejects the id %j', (id) => {
+      expect(validateSeasonDoc('mi-serie', id, season())).toContain(
+        `series/mi-serie/seasons/${id}: invalid id`,
+      );
+    });
+
+    it('rejects a number that does not match the id', () => {
+      expect(validateSeasonDoc('mi-serie', '2', season())).toEqual([
+        'series/mi-serie/seasons/2: "number" does not match the document id',
+      ]);
+    });
+
+    it.each([
+      [{ number: 0 }, '"number" is not a positive integer'],
+      [{ episodes: {} }, '"episodes" is not a list'],
+      [{ image: 'C:/a.webp' }, 'invalid "image"'],
+      [{ title: 'x'.repeat(201) }, '"title" is longer than 200 characters'],
+      [{ episodes: [episode(), episode()] }, 'repeated episode 1'],
+    ])('rejects %j', (change, problem) => {
+      expect(validateSeasonDoc('mi-serie', '1', season(change))).toContain(`${label}: ${problem}`);
+    });
+
+    it.each([
+      [episode({ driveLink: 'https://example.com/v' }), 'invalid "driveLink"'],
+      [episode({ image: '../a.webp' }), 'invalid "image"'],
+      [episode({ number: 10000 }), '"number" is above 9999'],
+      [episode({ title: 'x'.repeat(201) }), '"title" is longer than 200 characters'],
+      [episode({ code: 'S01E01' }), 'unexpected "code"'],
+    ])('rejects the episode %j', (item, problem) => {
+      const value = season({ episodes: [item] });
+      expect(validateSeasonDoc('mi-serie', '1', value)).toEqual([expect.stringContaining(problem)]);
+    });
+
+    it('rejects more than 500 episodes', () => {
+      const episodes = Array.from({ length: 501 }, (_, index) => episode({ number: index + 1 }));
+      expect(validateSeasonDoc('mi-serie', '1', season({ episodes }))).toEqual([
+        `${label}: more than 500 episodes`,
+      ]);
+    });
+  });
+
+  describe('parseCatalog', () => {
+    it('orders the series by id and uses the catalog title', () => {
+      const catalog = parseCatalog({ title: 'Mi Sitio' }, [
+        { id: 'zeta', data: series({ title: 'Zeta' }) },
+        { id: 'alfa', data: series({ title: 'Alfa', episodeCount: 0 }) },
+      ]);
+      expect(catalog.title).toBe('Mi Sitio');
+      expect(catalog.series).toEqual([
+        {
+          id: 'alfa',
+          title: 'Alfa',
+          subtitle: '',
+          synopsis: '',
+          image: '',
+          backdrop: '',
+          seasonCount: 1,
+          episodeCount: 0,
+        },
+        expect.objectContaining({ id: 'zeta', title: 'Zeta' }),
+      ]);
+    });
+
+    it('works without settings/catalog', () => {
+      expect(parseCatalog(undefined, [{ id: 'a', data: series() }]).title).toBe('');
+    });
+
+    it('lists every problem', () => {
+      expect(() =>
+        parseCatalog({ title: 1 }, [
+          { id: 'ok', data: series() },
+          { id: 'MAL', data: series({ title: '' }) },
+        ]),
+      ).toThrowError(
+        expect.objectContaining({
+          reason: 'invalid',
+          message: expect.stringMatching(
+            /settings\/catalog: "title" is not text\n- series\/MAL: invalid id\n- series\/MAL: empty "title"/,
+          ),
+        }),
+      );
+    });
+  });
+
+  describe('parseSeasons', () => {
+    it('returns the entries without updatedAt', () => {
+      expect(parseSeasons('mi-serie', [{ id: '1', data: season() }])).toEqual([
+        { number: 1, title: '', image: '', episodes: [episode(), episode({ number: 2 })] },
+      ]);
+    });
+
+    it('rejects an invalid season', () => {
+      expect(() => parseSeasons('mi-serie', [{ id: '1', data: season({ number: 2 }) }])).toThrow(
+        ContentError,
+      );
+    });
+  });
+
+  describe('catalogFromContent', () => {
+    it('counts only seasons with episodes and keeps the content order', () => {
+      const data = makeContent(
+        [
+          {
+            id: 'b',
+            title: 'B',
+            backdrop: 'images/b.webp',
+            seasons: [
+              { number: 1, episodes: [1, 2] },
+              { number: 2, episodes: [] },
+              { number: 3, episodes: [1] },
+            ],
+          },
+          { id: 'a', title: 'A' },
+        ],
+        'Sitio',
+      );
+      const { catalog, seasons } = catalogFromContent(data);
+      expect(catalog.title).toBe('Sitio');
+      expect(catalog.series.map((s) => [s.id, s.backdrop, s.seasonCount, s.episodeCount])).toEqual([
+        ['b', 'images/b.webp', 2, 3],
+        ['a', '', 0, 0],
+      ]);
+      expect(seasons.get('b')).toHaveLength(3);
+      expect(seasons.get('a')).toEqual([]);
+    });
+
+    it('matches what the new documents would hold', () => {
+      const data = makeContent([{ id: 'x', title: 'X', seasons: [{ number: 1, episodes: [1] }] }]);
+      const fixture = toFirestore(data);
+      expect(fixture.series.flatMap((doc) => validateSeriesDoc(doc.id, doc.data))).toEqual([]);
+      expect(parseCatalog(fixture.settings, fixture.series)).toEqual({
+        ...catalogFromContent(data).catalog,
+      });
+    });
+  });
 });

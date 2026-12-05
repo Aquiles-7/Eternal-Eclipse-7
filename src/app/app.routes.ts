@@ -1,6 +1,6 @@
 import { inject } from '@angular/core';
 import { ActivatedRouteSnapshot, ResolveFn, Routes, UrlMatcher, UrlSegment } from '@angular/router';
-import { LOGIN_PATH, authGuard, guestGuard } from './auth.guards';
+import { LOGIN_PATH, authGuard, guestGuard, seasonsGuard } from './auth.guards';
 import { SeriesService } from './services/series.service';
 
 export const NOT_FOUND_TITLE = 'Página no encontrada';
@@ -72,6 +72,8 @@ export const routes: Routes = [
   {
     path: '',
     canActivate: [authGuard],
+    // Seasons of the series in the URL, before its page (and tab title) is built.
+    canActivateChild: [seasonsGuard],
     // Check the session on every navigation, not only when entering the shell.
     runGuardsAndResolvers: 'always',
     loadComponent: () => import('./pages/shell/shell').then((m) => m.Shell),

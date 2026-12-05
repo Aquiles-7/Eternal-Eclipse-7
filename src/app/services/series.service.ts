@@ -1,30 +1,53 @@
 import { Injectable, InjectionToken, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
+  Catalog,
   Episode,
   EpisodeEntry,
   Season,
   SeasonEntry,
   Series,
-  SeriesData,
   SeriesEntry,
+  SeriesSummary,
 } from '../models/series.model';
 import { AuthService } from './auth.service';
-import { contentErrorMessage } from './content-error';
-import { episodeCode, parseSeriesContent } from './series-content';
+import { ContentError, contentErrorMessage } from './content-error';
+import {
+  RawDoc,
+  catalogFromContent,
+  episodeCode,
+  parseCatalog,
+  parseSeasons,
+  parseSeriesContent,
+} from './series-content';
 
 export { episodeCode } from './series-content';
 
-/** Where the content comes from: the raw `data` field of `content/series`. */
-export interface SeriesSource {
-  load(): Promise<unknown>;
+/** Raw `settings/catalog` (`undefined` when it does not exist) and `series` documents. */
+export interface CatalogSnapshot {
+  settings: unknown;
+  series: RawDoc[];
 }
+
+/** Where the content comes from. Every method rejects with a `ContentError` on failure. */
+export interface SeriesSource {
+  /** `settings/catalog` and the `series` collection. */
+  loadCatalog(): Promise<CatalogSnapshot>;
+  /** The season documents of one series. */
+  loadSeasons(seriesId: string): Promise<RawDoc[]>;
+  /** The raw `data` field of the old `content/series` document. */
+  loadLegacy(): Promise<unknown>;
+}
+
+const firebaseBackend = () => import('../firebase/firebase-backend');
 
 /** Source of the content. Overridable in tests. */
 export const SERIES_SOURCE = new InjectionToken<SeriesSource>('SERIES_SOURCE', {
   providedIn: 'root',
   factory: () => ({
-    load: () => import('../firebase/firebase-backend').then((m) => m.loadSeriesData()),
+    loadCatalog: () => firebaseBackend().then((m) => m.loadCatalog()),
+    loadSeasons: (seriesId) => firebaseBackend().then((m) => m.loadSeasons(seriesId)),
+    loadLegacy: () => firebaseBackend().then((m) => m.loadSeriesData()),
   }),
 });
 
@@ -41,7 +64,10 @@ export function seasonTitle(number: number, title?: string): string {
 }
 
 /** Logo and home tab title: the root `title`, or the first series title. */
-export function siteTitle(data: SeriesData): string {
+export function siteTitle(data: {
+  title?: string;
+  series: readonly Pick<SeriesSummary, 'title'>[];
+}): string {
   return data.title?.trim() || data.series[0]?.title.trim() || '';
 }
 
@@ -86,22 +112,27 @@ export function buildSeasons(
     .sort((a, b) => a.number - b.number);
 }
 
+/** Builds a displayed series from its summary and its seasons; `undefined` without episodes. */
+export function buildSeriesFrom(
+  summary: SeriesSummary,
+  entries: readonly SeasonEntry[],
+): Series | undefined {
+  const seasons = buildSeasons(entries, summary);
+  const firstEpisode = seasons.at(0)?.episodes.at(0);
+  const latestEpisode = seasons.at(-1)?.episodes.at(-1);
+  return firstEpisode && latestEpisode
+    ? { ...summary, seasons, firstEpisode, latestEpisode }
+    : undefined;
+}
+
 /**
  * Builds the displayed series, in content order, leaving out series without episodes.
  */
 export function buildSeries(entries: readonly SeriesEntry[]): Series[] {
-  return entries.flatMap((entry) => {
-    const seasons = buildSeasons(entry.seasons, entry);
-    const firstEpisode = seasons.at(0)?.episodes.at(0);
-    const latestEpisode = seasons.at(-1)?.episodes.at(-1);
-    if (!firstEpisode || !latestEpisode) {
-      return [];
-    }
-    const { id, title, subtitle, synopsis, image } = entry;
-    const backdrop = entry.backdrop ?? '';
-    return [
-      { id, title, subtitle, synopsis, image, backdrop, seasons, firstEpisode, latestEpisode },
-    ];
+  const { catalog, seasons } = catalogFromContent({ series: [...entries] });
+  return catalog.series.flatMap((summary) => {
+    const series = buildSeriesFrom(summary, seasons.get(summary.id) ?? []);
+    return series ? [series] : [];
   });
 }
 
@@ -131,35 +162,68 @@ export function adjacentEpisodes(
   return { previous: episodes[index - 1], next: episodes[index + 1] };
 }
 
+/** Catalog and, when they are already known, the seasons of each series. */
+interface LoadedCatalog {
+  catalog: Catalog;
+  seasons: Map<string, readonly SeasonEntry[]>;
+}
+
+/** Outcome of loading the seasons of a series: `null` when they are loaded. */
+type SeasonsOutcome = { error: unknown } | null;
+
 /**
- * Single entry point to the content. It is loaded after sign-in, validated, kept only in memory
- * and cleared on sign-out.
+ * Single entry point to the content. After sign-in it loads the catalog (`settings/catalog` and
+ * the `series` collection) and, when a page needs them, the seasons of one series. While the
+ * `series` collection is empty, or not readable yet, it falls back to `content/series`, which
+ * holds everything. Everything is validated, kept only in memory and cleared on sign-out.
  */
 @Injectable({ providedIn: 'root' })
 export class SeriesService {
   private readonly source = inject(SERIES_SOURCE);
 
-  private readonly data = signal<SeriesData | null>(null);
-  private readonly currentStatus = signal<ContentStatus>('idle');
-  private readonly currentError = signal('');
+  private readonly catalog = signal<Catalog | null>(null);
+  /** Seasons of each series already loaded, by series id. */
+  private readonly seasonsById = signal<ReadonlyMap<string, readonly SeasonEntry[]>>(new Map());
+  private readonly catalogStatus = signal<ContentStatus>('idle');
+  private readonly catalogError = signal('');
+  /** Message for a failed load of the seasons a page needs. */
+  private readonly seasonsError = signal('');
   private pending: Promise<boolean> | null = null;
+  private readonly pendingSeasons = new Map<string, Promise<SeasonsOutcome>>();
   /** Bumped by `clear()`, so a load that finishes after it is discarded. */
   private generation = 0;
 
-  readonly status = this.currentStatus.asReadonly();
+  /** `error` also when the seasons of the current page could not be loaded. */
+  readonly status = computed<ContentStatus>(() => {
+    const status = this.catalogStatus();
+    return status === 'ready' && this.seasonsError() ? 'error' : status;
+  });
   /** Message for the user when `status` is `error`. */
-  readonly error = this.currentError.asReadonly();
+  readonly error = computed(() => this.catalogError() || this.seasonsError());
 
   /** Logo and home tab title; empty while there is no content. */
   readonly siteTitle = computed(() => {
-    const data = this.data();
-    return data ? siteTitle(data) : '';
+    const catalog = this.catalog();
+    return catalog ? siteTitle(catalog) : '';
   });
 
-  /** Series with at least one episode, in content order. */
-  readonly seriesList = computed<readonly Series[]>(() => {
-    const data = this.data();
-    return data ? buildSeries(data.series) : [];
+  /** Series with at least one episode (`episodeCount` above 0), in catalog order. */
+  readonly seriesList = computed<readonly SeriesSummary[]>(
+    () => this.catalog()?.series.filter((series) => series.episodeCount > 0) ?? [],
+  );
+
+  /** Listed series whose seasons are loaded and have episodes, by id. */
+  private readonly loadedSeries = computed(() => {
+    const seasons = this.seasonsById();
+    const result = new Map<string, Series>();
+    for (const summary of this.seriesList()) {
+      const entries = seasons.get(summary.id);
+      const series = entries && buildSeriesFrom(summary, entries);
+      if (series) {
+        result.set(summary.id, series);
+      }
+    }
+    return result;
   });
 
   constructor() {
@@ -168,31 +232,59 @@ export class SeriesService {
       .subscribe(() => this.clear());
   }
 
-  /** Loads the content unless it is already loaded. Resolves `true` when ready; never rejects. */
+  /** Loads the catalog unless it is already loaded. Resolves `true` when ready; never rejects. */
   load(): Promise<boolean> {
-    if (this.currentStatus() === 'ready') {
+    if (this.catalogStatus() === 'ready') {
       return Promise.resolve(true);
     }
-    this.pending ??= this.fetch(this.generation);
+    this.pending ??= this.fetchCatalog(this.generation);
     return this.pending;
+  }
+
+  /**
+   * Loads the seasons of a listed series unless they are already loaded. Resolves `true` when
+   * they are; never rejects. A failure is logged but not shown: see `ensureSeasons`.
+   */
+  async loadSeasons(seriesId: string): Promise<boolean> {
+    return (await this.requestSeasons(seriesId)) === null;
+  }
+
+  /**
+   * For the page being opened: loads the seasons of its series (when it is a listed one) and
+   * shows a failure as the content error, with "Reintentar". A page without a series (or with
+   * an unknown one) clears a previous failure.
+   */
+  async ensureSeasons(seriesId: string | null | undefined): Promise<void> {
+    this.seasonsError.set('');
+    if (!seriesId || !this.getSummary(seriesId)) {
+      return;
+    }
+    const generation = this.generation;
+    const outcome = await this.requestSeasons(seriesId);
+    if (outcome && generation === this.generation) {
+      this.seasonsError.set(contentErrorMessage(outcome.error));
+    }
   }
 
   /** Forgets the content. */
   clear(): void {
     this.generation++;
     this.pending = null;
-    this.data.set(null);
-    this.currentStatus.set('idle');
-    this.currentError.set('');
+    this.pendingSeasons.clear();
+    this.catalog.set(null);
+    this.seasonsById.set(new Map());
+    this.catalogStatus.set('idle');
+    this.catalogError.set('');
+    this.seasonsError.set('');
   }
 
-  private async fetch(generation: number): Promise<boolean> {
-    this.currentStatus.set('loading');
-    this.currentError.set('');
-    let data: SeriesData | null = null;
+  private async fetchCatalog(generation: number): Promise<boolean> {
+    this.catalogStatus.set('loading');
+    this.catalogError.set('');
+    let loaded: LoadedCatalog | null = null;
     let failure: unknown;
     try {
-      data = parseSeriesContent(await this.source.load());
+      loaded = await this.readCatalog();
     } catch (error) {
       failure = error;
     }
@@ -200,19 +292,76 @@ export class SeriesService {
       return false;
     }
     this.pending = null;
-    if (data) {
-      this.data.set(data);
-      this.currentStatus.set('ready');
+    if (loaded) {
+      this.catalog.set(loaded.catalog);
+      this.seasonsById.set(loaded.seasons);
+      this.catalogStatus.set('ready');
       return true;
     }
     console.error(failure);
-    this.currentError.set(contentErrorMessage(failure));
-    this.currentStatus.set('error');
+    this.catalogError.set(contentErrorMessage(failure));
+    this.catalogStatus.set('error');
     return false;
   }
 
-  getSeries(seriesId: string | null | undefined): Series | undefined {
+  /**
+   * The `series` collection and `settings/catalog`. While the collection is empty, or cannot be
+   * read (the rules for it are not deployed yet), the old `content/series` document instead.
+   */
+  private async readCatalog(): Promise<LoadedCatalog> {
+    const snapshot = await this.source.loadCatalog().catch((error: unknown) => {
+      if (error instanceof ContentError && error.reason === 'denied') {
+        return null;
+      }
+      throw error;
+    });
+    if (snapshot && snapshot.series.length > 0) {
+      return { catalog: parseCatalog(snapshot.settings, snapshot.series), seasons: new Map() };
+    }
+    return catalogFromContent(parseSeriesContent(await this.source.loadLegacy()));
+  }
+
+  private requestSeasons(seriesId: string): Promise<SeasonsOutcome> {
+    if (this.seasonsById().has(seriesId)) {
+      return Promise.resolve(null);
+    }
+    let pending = this.pendingSeasons.get(seriesId);
+    if (!pending) {
+      pending = this.fetchSeasons(seriesId, this.generation);
+      this.pendingSeasons.set(seriesId, pending);
+    }
+    return pending;
+  }
+
+  private async fetchSeasons(seriesId: string, generation: number): Promise<SeasonsOutcome> {
+    let entries: SeasonEntry[] | null = null;
+    let failure: unknown;
+    try {
+      entries = parseSeasons(seriesId, await this.source.loadSeasons(seriesId));
+    } catch (error) {
+      failure = error;
+    }
+    if (generation !== this.generation) {
+      return { error: new Error('Discarded: the content was cleared') };
+    }
+    this.pendingSeasons.delete(seriesId);
+    if (entries) {
+      const loaded = entries;
+      this.seasonsById.update((map) => new Map(map).set(seriesId, loaded));
+      return null;
+    }
+    console.error(failure);
+    return { error: failure };
+  }
+
+  /** A listed series (with episodes), whether or not its seasons are loaded. */
+  getSummary(seriesId: string | null | undefined): SeriesSummary | undefined {
     return this.seriesList().find((series) => series.id === seriesId);
+  }
+
+  /** A listed series with its seasons; `undefined` until they are loaded. */
+  getSeries(seriesId: string | null | undefined): Series | undefined {
+    return seriesId ? this.loadedSeries().get(seriesId) : undefined;
   }
 
   getSeason(seriesId: string | null | undefined, seasonNumber: number): Season | undefined {

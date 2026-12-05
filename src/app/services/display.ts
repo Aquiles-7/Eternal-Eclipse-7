@@ -24,9 +24,14 @@ export function countLabel(count: number, singular: string, plural: string): str
 }
 
 /** `2 temporadas · 5 episodios`. */
+export function countSummary(seasonCount: number, episodeCount: number): string {
+  return `${countLabel(seasonCount, 'temporada', 'temporadas')} · ${countLabel(episodeCount, 'episodio', 'episodios')}`;
+}
+
+/** `2 temporadas · 5 episodios`, counted from the displayed seasons. */
 export function seriesSummary(seasons: readonly Season[]): string {
   const episodes = seasons.reduce((total, season) => total + season.episodes.length, 0);
-  return `${countLabel(seasons.length, 'temporada', 'temporadas')} · ${countLabel(episodes, 'episodio', 'episodios')}`;
+  return countSummary(seasons.length, episodes);
 }
 
 /** Large background of a series: its backdrop, else its image (empty: gradient). */

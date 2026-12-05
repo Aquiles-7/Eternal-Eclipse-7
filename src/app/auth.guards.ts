@@ -1,5 +1,5 @@
 import { inject } from '@angular/core';
-import { CanActivateFn, Router } from '@angular/router';
+import { CanActivateChildFn, CanActivateFn, Router } from '@angular/router';
 import { AuthService } from './services/auth.service';
 import { SeriesService } from './services/series.service';
 
@@ -20,6 +20,15 @@ export const authGuard: CanActivateFn = async (_route, state) => {
   }
   // A failed load still lets the user in: the shell shows the error and a retry button.
   await series.load();
+  return true;
+};
+
+/**
+ * Before a page with a `seriesId` opens, loads the seasons of that series, so its titles and
+ * episodes are ready. A failed load still lets the user in: the shell shows the error.
+ */
+export const seasonsGuard: CanActivateChildFn = async (route) => {
+  await inject(SeriesService).ensureSeasons(route.paramMap.get('seriesId'));
   return true;
 };
 

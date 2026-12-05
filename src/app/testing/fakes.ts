@@ -2,7 +2,8 @@ import { Provider } from '@angular/core';
 import { vi } from 'vitest';
 import { SeriesData } from '../models/series.model';
 import { AUTH_BACKEND, AuthBackend, AuthUser } from '../services/auth.service';
-import { SERIES_SOURCE, SeriesSource } from '../services/series.service';
+import { RawDoc, countEpisodes } from '../services/series-content';
+import { CatalogSnapshot, SERIES_SOURCE, SeriesSource } from '../services/series.service';
 
 export const TEST_USER: AuthUser = { uid: 'user-1', email: 'ana@example.com' };
 
@@ -30,20 +31,91 @@ export class FakeAuthBackend implements AuthBackend {
   }
 }
 
-/** Content source returning `data` as the JSON string stored in Firestore. */
+/** Content for `SeriesSource` mocks: old content (or how to read it) or a ready source. */
+export type FakeContent = SeriesData | (() => Promise<unknown>) | SeriesSource;
+
+/**
+ * Source with an empty `series` collection, so the content comes from `content/series`:
+ * `data` as the JSON string stored there, or a function returning the raw field.
+ */
 export function fakeSource(data: SeriesData | (() => Promise<unknown>)): SeriesSource {
   return {
-    load: vi.fn(typeof data === 'function' ? data : async () => JSON.stringify(data)),
+    loadCatalog: vi.fn(async (): Promise<CatalogSnapshot> => ({ settings: undefined, series: [] })),
+    loadSeasons: vi.fn(async (): Promise<RawDoc[]> => []),
+    loadLegacy: vi.fn(typeof data === 'function' ? data : async () => JSON.stringify(data)),
   };
+}
+
+/** Documents of the new model, as the backend hands them over. */
+export interface FirestoreFixture {
+  /** `settings/catalog`; `undefined` when it does not exist. */
+  settings?: unknown;
+  /** `series/{id}` documents. */
+  series: RawDoc[];
+  /** Season documents by series id. */
+  seasons: Record<string, RawDoc[]>;
+}
+
+/** Fixed `updatedAt` for test documents (milliseconds). */
+export const TEST_UPDATED_AT = Date.UTC(2026, 0, 1);
+
+/** The same content as Firestore documents of the new model, with consistent counts. */
+export function toFirestore(data: SeriesData): FirestoreFixture {
+  return {
+    settings:
+      data.title === undefined ? undefined : { title: data.title, updatedAt: TEST_UPDATED_AT },
+    series: data.series.map(({ id, title, subtitle, synopsis, image, backdrop = '', seasons }) => ({
+      id,
+      data: {
+        title,
+        subtitle,
+        synopsis,
+        image,
+        backdrop,
+        ...countEpisodes(seasons),
+        updatedAt: TEST_UPDATED_AT,
+      },
+    })),
+    seasons: Object.fromEntries(
+      data.series.map((series) => [
+        series.id,
+        series.seasons.map((season) => ({
+          id: String(season.number),
+          data: { ...season, updatedAt: TEST_UPDATED_AT },
+        })),
+      ]),
+    ),
+  };
+}
+
+/**
+ * Source backed by documents of the new model. `content/series` holds `legacy` (missing when
+ * not given), so a test can tell which one was read.
+ */
+export function fakeFirestoreSource(fixture: FirestoreFixture, legacy?: SeriesData): SeriesSource {
+  return {
+    loadCatalog: vi.fn(async (): Promise<CatalogSnapshot> => ({
+      settings: fixture.settings,
+      series: fixture.series,
+    })),
+    loadSeasons: vi.fn(
+      async (seriesId: string): Promise<RawDoc[]> => fixture.seasons[seriesId] ?? [],
+    ),
+    loadLegacy: vi.fn(async () => (legacy ? JSON.stringify(legacy) : undefined)),
+  };
+}
+
+function toSource(content: FakeContent): SeriesSource {
+  return typeof content === 'object' && 'loadCatalog' in content ? content : fakeSource(content);
 }
 
 /** Providers for a signed-in (or signed-out) session with the given content. */
 export function provideFakeSession(
-  data: SeriesData | (() => Promise<unknown>),
+  content: FakeContent,
   backend: FakeAuthBackend = new FakeAuthBackend(),
 ): Provider[] {
   return [
     { provide: AUTH_BACKEND, useValue: backend },
-    { provide: SERIES_SOURCE, useValue: fakeSource(data) },
+    { provide: SERIES_SOURCE, useValue: toSource(content) },
   ];
 }
