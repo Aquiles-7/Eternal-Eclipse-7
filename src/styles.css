@@ -1,15 +1,16 @@
 @import 'tailwindcss';
 
 @theme {
-  --color-night: #0b1220;
-  --color-deep: #111a2e;
-  --color-glass: rgb(255 255 255 / 0.06);
-  --color-line: rgb(255 255 255 / 0.12);
-  --color-text: #e8eefc;
-  --color-muted: #9aa8c7;
-  --color-accent: #38bdf8;
+  --color-night: #0f1118;
+  --color-deep: #171a23;
+  --color-line: rgb(255 255 255 / 0.1);
+  --color-text: #e6e8ee;
+  --color-muted: #969cab;
+  --color-accent: #e03131;
+  --color-accent-strong: #f03e3e;
 
   --font-sans: 'Nunito', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Oswald', 'Arial Narrow', ui-sans-serif, system-ui, sans-serif;
 }
 
 @layer base {
@@ -26,44 +27,32 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
-  /* Blurred colour blobs fixed behind the content. */
-  body::before {
-    content: '';
-    position: fixed;
-    inset: -10%;
-    z-index: -1;
-    pointer-events: none;
-    background:
-      radial-gradient(40% 35% at 15% 10%, rgb(99 102 241 / 0.35), transparent 70%),
-      radial-gradient(35% 30% at 85% 20%, rgb(56 189 248 / 0.25), transparent 70%),
-      radial-gradient(45% 40% at 70% 90%, rgb(139 92 246 / 0.25), transparent 70%),
-      radial-gradient(40% 35% at 10% 85%, rgb(14 165 233 / 0.18), transparent 70%);
-    filter: blur(60px);
-  }
-
   ::selection {
     background-color: var(--color-accent);
-    color: var(--color-night);
+    color: #fff;
   }
 }
 
-/* Visible keyboard focus for links and controls. */
+/* Visible keyboard focus for links and controls: white, so it also shows on red buttons. */
 @utility focus-ring {
   &:focus-visible {
-    outline: 2px solid var(--color-accent);
+    outline: 2px solid #fff;
     outline-offset: 3px;
   }
 }
 
-/* Translucent frosted panel. */
-@utility glass {
-  background-color: var(--color-glass);
+/* Solid panel, slightly lighter than the background. */
+@utility panel {
+  background-color: var(--color-deep);
   border: 1px solid var(--color-line);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  backdrop-filter: blur(18px) saturate(140%);
+}
 
-  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    background-color: rgb(17 26 46 / 0.9);
+/* Horizontal scroller without a visible scrollbar (it still scrolls by touch and trackpad). */
+@utility no-scrollbar {
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
   }
 }
 
@@ -84,36 +73,56 @@
     transform 150ms;
 
   &:focus-visible {
-    outline: 2px solid var(--color-accent);
+    outline: 2px solid #fff;
     outline-offset: 3px;
   }
 
   &:active {
     transform: scale(0.97);
   }
-}
 
-/* Main call to action: light blue fill with dark text. */
-@utility btn-primary {
-  background-color: var(--color-accent);
-  color: var(--color-night);
-
-  &:hover {
-    background-color: #7dd3fc;
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+    transform: none;
   }
 }
 
-/* Secondary action: glass with a border. */
+/* Main call to action: red pill with white text. */
+@utility btn-primary {
+  background-color: var(--color-accent);
+  color: #fff;
+
+  &:hover:not(:disabled) {
+    background-color: var(--color-accent-strong);
+  }
+}
+
+/* Secondary action: dark translucent fill with a border. */
 @utility btn-secondary {
-  background-color: var(--color-glass);
+  background-color: rgb(255 255 255 / 0.08);
   border: 1px solid var(--color-line);
   color: var(--color-text);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
 
-  &:hover {
-    border-color: var(--color-accent);
+  &:hover:not(:disabled) {
+    background-color: rgb(255 255 255 / 0.14);
+    border-color: rgb(255 255 255 / 0.3);
     color: #fff;
+  }
+}
+
+/* Round icon button (scroll arrows). */
+@utility btn-round {
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  background-color: rgb(15 17 24 / 0.85);
+  border: 1px solid rgb(255 255 255 / 0.2);
+  color: #fff;
+
+  &:hover:not(:disabled) {
+    background-color: var(--color-accent);
+    border-color: var(--color-accent);
   }
 }
 

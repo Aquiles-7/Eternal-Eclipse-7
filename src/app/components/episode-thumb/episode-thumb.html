@@ -1,0 +1,39 @@
+@let ep = episode();
+<a
+  [routerLink]="link()"
+  [attr.aria-label]="label()"
+  class="group focus-ring block rounded-xl"
+>
+  <span
+    class="relative block aspect-video overflow-hidden rounded-xl border border-line bg-deep shadow-lg shadow-black/40 transition-[border-color,transform] duration-200 group-hover:-translate-y-0.5 group-hover:border-white/40 group-focus-visible:border-white/40"
+  >
+    <app-media-image class="absolute inset-0" [src]="ep.image" [number]="ep.episodeNumber" />
+    <span
+      aria-hidden="true"
+      class="absolute inset-0 bg-linear-to-t from-night/90 via-night/10 to-transparent"
+    ></span>
+    <span
+      aria-hidden="true"
+      class="absolute bottom-2 left-3 font-display text-sm font-bold tracking-widest text-white uppercase"
+      >EP {{ ep.episodeNumber }}</span
+    >
+    <span
+      aria-hidden="true"
+      data-play
+      class="absolute inset-0 flex items-center justify-center bg-night/40 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100"
+    >
+      <span class="flex size-12 items-center justify-center rounded-full bg-accent text-white">
+        <svg viewBox="0 0 24 24" class="ms-0.5 size-6" fill="currentColor">
+          <path
+            d="M8 5.14v13.72a1 1 0 0 0 1.52.85l11-6.86a1 1 0 0 0 0-1.7l-11-6.86A1 1 0 0 0 8 5.14Z"
+          />
+        </svg>
+      </span>
+    </span>
+  </span>
+  @if (ep.title) {
+    <span aria-hidden="true" class="mt-2 line-clamp-1 block text-sm font-semibold text-muted">{{
+      ep.title
+    }}</span>
+  }
+</a>

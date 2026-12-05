@@ -1,10 +1,12 @@
 <main class="flex min-h-svh items-center justify-center px-4">
   <form
-    class="glass flex w-full max-w-sm flex-col gap-5 rounded-3xl px-6 py-10 sm:px-10"
+    class="panel flex w-full max-w-sm flex-col gap-5 rounded-2xl px-6 py-10 shadow-2xl shadow-black/50 sm:px-10"
     novalidate
     (submit)="submit($event)"
   >
-    <h1 class="text-center text-3xl font-extrabold text-white">Iniciar sesión</h1>
+    <h1 class="text-center font-display text-3xl font-bold tracking-wide text-white uppercase">
+      Iniciar sesión
+    </h1>
 
     <label class="flex flex-col gap-1.5">
       <span class="text-sm font-semibold text-muted">Correo</span>
@@ -13,7 +15,7 @@
         name="email"
         autocomplete="username"
         required
-        class="focus-ring rounded-xl border border-line bg-deep/70 px-4 py-2.5 text-text"
+        class="focus-ring rounded-lg border border-line bg-night px-4 py-2.5 text-text"
         [value]="email()"
         [disabled]="submitting()"
         (input)="update('email', $event)"
@@ -27,7 +29,7 @@
         name="password"
         autocomplete="current-password"
         required
-        class="focus-ring rounded-xl border border-line bg-deep/70 px-4 py-2.5 text-text"
+        class="focus-ring rounded-lg border border-line bg-night px-4 py-2.5 text-text"
         [value]="password()"
         [disabled]="submitting()"
         (input)="update('password', $event)"

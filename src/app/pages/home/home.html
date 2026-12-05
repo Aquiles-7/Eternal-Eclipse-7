@@ -1,17 +1,106 @@
-<main class="mx-auto flex max-w-6xl flex-col gap-10 px-4 py-6 sm:gap-14 sm:px-6 sm:py-10">
-  @if (latestEpisode(); as episode) {
-    <app-featured-episode [series]="info()" [episode]="episode" />
+<main class="pb-14">
+  <h1 class="sr-only">{{ siteTitle() }}</h1>
 
-    <section aria-labelledby="seasons-title">
-      <h2 id="seasons-title" class="mb-2 text-2xl font-extrabold text-white sm:text-3xl">
-        Temporadas
+  @if (featured(); as series) {
+    <section
+      aria-label="Destacado"
+      class="relative isolate flex min-h-[68svh] items-end overflow-hidden lg:min-h-[72svh]"
+    >
+      <app-media-image class="absolute inset-0 -z-20" [src]="backdrop()" [eager]="true" />
+      <!-- Gradients from the left and from the bottom keep the text readable. -->
+      <div
+        aria-hidden="true"
+        class="absolute inset-0 -z-10 bg-linear-to-r from-night via-night/70 to-night/0"
+      ></div>
+      <div
+        aria-hidden="true"
+        class="absolute inset-0 -z-10 bg-linear-to-t from-night via-night/30 to-night/0"
+      ></div>
+
+      <div
+        class="flex w-full max-w-2xl flex-col items-start gap-4 px-5 pt-24 pb-16 sm:px-10 lg:px-14 lg:pb-20"
+        aria-live="polite"
+      >
+        @if (series.subtitle) {
+          <p class="text-xs font-bold tracking-[0.25em] text-muted uppercase sm:text-sm">
+            {{ series.subtitle }}
+          </p>
+        }
+        <h2
+          class="font-display text-5xl leading-[0.95] font-bold tracking-wide text-white uppercase wrap-break-word sm:text-7xl"
+        >
+          {{ series.title }}
+        </h2>
+        @if (series.synopsis) {
+          <p class="line-clamp-3 max-w-xl text-base leading-relaxed text-text/85 sm:text-lg">
+            {{ series.synopsis }}
+          </p>
+        }
+        <a
+          class="btn btn-primary mt-2 px-7"
+          [routerLink]="episodeLink(series.firstEpisode)"
+          [attr.aria-label]="'Ver ahora: ' + series.firstEpisode.name"
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" class="size-5" fill="currentColor">
+            <path
+              d="M8 5.14v13.72a1 1 0 0 0 1.52.85l11-6.86a1 1 0 0 0 0-1.7l-11-6.86A1 1 0 0 0 8 5.14Z"
+            />
+          </svg>
+          Ver ahora
+        </a>
+      </div>
+
+      @if (seriesList().length > 1) {
+        <div
+          role="group"
+          aria-label="Series destacadas"
+          class="absolute right-5 bottom-6 flex items-center gap-2 sm:right-10 lg:right-14 lg:bottom-8"
+        >
+          @for (item of seriesList(); track item.id; let i = $index) {
+            <button
+              type="button"
+              class="focus-ring flex h-6 items-center rounded-full px-1"
+              [attr.aria-label]="'Mostrar ' + item.title"
+              [attr.aria-pressed]="i === active()"
+              (click)="active.set(i)"
+            >
+              <span
+                class="block h-1.5 rounded-full transition-all duration-300"
+                [class]="i === active() ? 'w-7 bg-accent' : 'w-1.5 bg-white/40 hover:bg-white/70'"
+              ></span>
+            </button>
+          }
+        </div>
+      }
+    </section>
+
+    <section aria-labelledby="series-row-title" class="mt-2 px-5 sm:px-10 lg:px-14">
+      <h2
+        id="series-row-title"
+        class="mb-2 font-display text-xl font-bold tracking-wider text-white uppercase sm:text-2xl"
+      >
+        Series
       </h2>
-      <app-season-carousel [seasons]="seasons()" />
+      <app-scroll-row
+        label="Series"
+        previousLabel="Series anteriores"
+        nextLabel="Series siguientes"
+      >
+        @for (item of seriesList(); track item.id) {
+          <li class="w-[75vw] max-w-80 shrink-0 snap-start sm:w-72">
+            <app-series-card [series]="item" />
+          </li>
+        }
+      </app-scroll-row>
     </section>
   } @else {
-    <div class="glass flex flex-col items-center gap-3 rounded-3xl px-6 py-20 text-center">
-      <h1 class="text-4xl font-extrabold text-white sm:text-6xl">{{ info().title }}</h1>
-      <p class="text-muted">Todavía no hay episodios.</p>
+    <div class="flex min-h-[70svh] items-center justify-center px-4">
+      <div class="panel flex flex-col items-center gap-3 rounded-2xl px-8 py-16 text-center">
+        <p class="font-display text-4xl font-bold text-white uppercase sm:text-6xl">
+          {{ siteTitle() }}
+        </p>
+        <p class="text-muted">Todavía no hay episodios.</p>
+      </div>
     </div>
   }
 </main>

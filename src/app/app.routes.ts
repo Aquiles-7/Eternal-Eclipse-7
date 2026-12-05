@@ -1,5 +1,5 @@
 import { inject } from '@angular/core';
-import { ActivatedRouteSnapshot, ResolveFn, Routes } from '@angular/router';
+import { ActivatedRouteSnapshot, ResolveFn, Routes, UrlMatcher, UrlSegment } from '@angular/router';
 import { LOGIN_PATH, authGuard, guestGuard } from './auth.guards';
 import { SeriesService } from './services/series.service';
 
@@ -7,7 +7,7 @@ export const NOT_FOUND_TITLE = 'Página no encontrada';
 export const LOGIN_TITLE = 'Iniciar sesión';
 export const LOAD_ERROR_TITLE = 'No se pudo cargar el contenido';
 
-/** Tab titles, always built from `series.title`; a fixed text while there is no content. */
+/** Tab titles, always built from the content; a fixed text while there is no content. */
 function withContent(build: (series: SeriesService, route: ActivatedRouteSnapshot) => string) {
   return ((route: ActivatedRouteSnapshot) => {
     const series = inject(SeriesService);
@@ -15,22 +15,52 @@ function withContent(build: (series: SeriesService, route: ActivatedRouteSnapsho
   }) satisfies ResolveFn<string>;
 }
 
-const homeTitle = withContent((series) => series.seriesTitle());
+function notFound(series: SeriesService): string {
+  return `${NOT_FOUND_TITLE} · ${series.siteTitle()}`;
+}
 
-const seasonTitle = withContent((series, route) => {
-  const season = series.seasonFromParam(route.paramMap.get('seasonNumber'));
-  return `${season?.title ?? NOT_FOUND_TITLE} · ${series.seriesTitle()}`;
+const homeTitle = withContent((series) => series.siteTitle());
+
+/** Series page: `<series>`; with a season in the URL, `<season> · <series>`. */
+const seriesTitle = withContent((series, route) => {
+  const show = series.getSeries(route.paramMap.get('seriesId'));
+  const seasonParam = route.paramMap.get('seasonNumber');
+  if (!show || seasonParam === null) {
+    return show?.title ?? notFound(series);
+  }
+  const season = series.seasonFromParams(show.id, seasonParam);
+  return season ? `${season.title} · ${show.title}` : notFound(series);
 });
 
-const episodeTitle = withContent((series, route) => {
-  const episode = series.episodeFromParams(
-    route.paramMap.get('seasonNumber'),
-    route.paramMap.get('episodeNumber'),
-  );
-  return episode?.name ?? `${NOT_FOUND_TITLE} · ${series.seriesTitle()}`;
-});
+/**
+ * Matches `series/:seriesId` and `series/:seriesId/seasons/:seasonNumber` with a single route,
+ * so switching seasons reuses the page (and its backdrop) instead of creating it again.
+ */
+export const seriesPageMatcher: UrlMatcher = (segments) => {
+  const [series, seriesId, seasons, seasonNumber] = segments;
+  if (series?.path !== 'series' || !seriesId) {
+    return null;
+  }
+  if (segments.length === 2) {
+    return { consumed: segments, posParams: { seriesId } };
+  }
+  if (segments.length === 4 && seasons.path === 'seasons') {
+    const posParams: Record<string, UrlSegment> = { seriesId, seasonNumber };
+    return { consumed: segments, posParams };
+  }
+  return null;
+};
 
-const notFoundTitle = withContent((series) => `${NOT_FOUND_TITLE} · ${series.seriesTitle()}`);
+const episodeTitle = withContent(
+  (series, route) =>
+    series.episodeFromParams(
+      route.paramMap.get('seriesId'),
+      route.paramMap.get('seasonNumber'),
+      route.paramMap.get('episodeNumber'),
+    )?.name ?? notFound(series),
+);
+
+const notFoundTitle = withContent(notFound);
 
 export const routes: Routes = [
   {
@@ -55,13 +85,14 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/home/home').then((m) => m.Home),
       },
       {
-        path: 'seasons/:seasonNumber',
-        title: seasonTitle,
+        // `series/:seriesId` (newest season) and `series/:seriesId/seasons/:seasonNumber`.
+        matcher: seriesPageMatcher,
+        title: seriesTitle,
         runGuardsAndResolvers: 'always',
-        loadComponent: () => import('./pages/season/season').then((m) => m.SeasonPage),
+        loadComponent: () => import('./pages/series/series').then((m) => m.SeriesPage),
       },
       {
-        path: 'seasons/:seasonNumber/episodes/:episodeNumber',
+        path: 'series/:seriesId/seasons/:seasonNumber/episodes/:episodeNumber',
         title: episodeTitle,
         runGuardsAndResolvers: 'always',
         loadComponent: () => import('./pages/episode/episode').then((m) => m.EpisodePage),

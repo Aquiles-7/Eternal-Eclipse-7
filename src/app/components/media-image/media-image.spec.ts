@@ -27,6 +27,15 @@ describe('MediaImage', () => {
     expect(host.querySelector('[data-fallback]')?.textContent?.trim()).toBe('12');
   });
 
+  it('shows the gradient alone when there is no number', () => {
+    const fixture = TestBed.createComponent(MediaImage);
+    fixture.componentRef.setInput('src', '');
+    fixture.detectChanges();
+    const fallback = element(fixture).querySelector('[data-fallback]');
+    expect(fallback).not.toBeNull();
+    expect(fallback?.textContent?.trim()).toBe('');
+  });
+
   it('falls back to the gradient when the image fails to load', () => {
     const fixture = render('images/missing.webp', 3);
     element(fixture).querySelector('img')?.dispatchEvent(new Event('error'));

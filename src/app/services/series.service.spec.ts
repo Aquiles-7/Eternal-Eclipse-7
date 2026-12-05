@@ -1,15 +1,17 @@
 import { TestBed } from '@angular/core/testing';
 import { SeriesData } from '../models/series.model';
 import { FakeAuthBackend, provideFakeSession } from '../testing/fakes';
-import { makeSeriesData } from '../testing/series-data';
+import { makeContent, makeSeries, makeSeriesData } from '../testing/series-data';
 import { AuthService } from './auth.service';
 import { ContentError } from './content-error';
 import {
   SERIES_SOURCE,
   SeriesService,
   buildSeasons,
+  buildSeries,
   episodeCode,
   seasonTitle,
+  siteTitle,
   toEpisode,
 } from './series.service';
 
@@ -27,7 +29,8 @@ describe('episodeCode', () => {
 describe('toEpisode', () => {
   it('builds the code and name from the numbers', () => {
     const entry = { number: 16, title: 'Piloto', driveLink: 'link', image: 'img.webp' };
-    expect(toEpisode(entry, 2, 'Mi Serie')).toEqual({
+    expect(toEpisode(entry, 2, { id: 'mi-serie', title: 'Mi Serie' })).toEqual({
+      seriesId: 'mi-serie',
       seasonNumber: 2,
       episodeNumber: 16,
       code: 'S02E16',
@@ -41,11 +44,59 @@ describe('toEpisode', () => {
 
 describe('buildSeasons', () => {
   it('leaves out seasons without episodes', () => {
-    const { seasons } = makeSeriesData([
-      { number: 1, episodes: [1] },
-      { number: 2, title: 'Vacía' },
+    const series = makeSeries({
+      seasons: [
+        { number: 1, episodes: [1] },
+        { number: 2, title: 'Vacía' },
+      ],
+    });
+    expect(buildSeasons(series.seasons, series).map((s) => s.number)).toEqual([1]);
+  });
+});
+
+describe('buildSeries', () => {
+  it('keeps the content order and leaves out series without episodes', () => {
+    const { series } = makeContent([
+      { id: 'b', seasons: [{ number: 1, episodes: [1] }] },
+      { id: 'vacia', seasons: [{ number: 1 }] },
+      { id: 'a', seasons: [{ number: 1, episodes: [1] }] },
     ]);
-    expect(buildSeasons(seasons, 'Serie').map((s) => s.number)).toEqual([1]);
+    expect(buildSeries(series).map((s) => s.id)).toEqual(['b', 'a']);
+  });
+
+  it('uses an empty backdrop when the content has none', () => {
+    const { series } = makeContent([
+      { id: 'con', backdrop: 'images/series/con.webp', seasons: [{ number: 1, episodes: [1] }] },
+      { id: 'sin', seasons: [{ number: 1, episodes: [1] }] },
+    ]);
+    expect(buildSeries(series).map((s) => s.backdrop)).toEqual(['images/series/con.webp', '']);
+  });
+
+  it('finds the first and latest episode of each series', () => {
+    const { series } = makeContent([
+      {
+        seasons: [
+          { number: 3, episodes: [2, 7] },
+          { number: 1, title: 'Vacía' },
+          { number: 2, episodes: [5, 4] },
+        ],
+      },
+    ]);
+    const [built] = buildSeries(series);
+    expect(built.firstEpisode.code).toBe('S02E04');
+    expect(built.latestEpisode.code).toBe('S03E07');
+  });
+});
+
+describe('siteTitle', () => {
+  it('uses the root title when present', () => {
+    expect(siteTitle(makeContent([{ title: 'Serie' }], ' Mi Sitio '))).toBe('Mi Sitio');
+  });
+
+  it.each([undefined, '', '  '])('falls back to the first series title for %j', (title) => {
+    expect(siteTitle(makeContent([{ title: 'Primera' }, { title: 'Segunda' }], title))).toBe(
+      'Primera',
+    );
   });
 });
 
@@ -60,15 +111,22 @@ describe('seasonTitle', () => {
 });
 
 describe('SeriesService', () => {
-  const data = makeSeriesData(
-    [
-      { number: 10, episodes: [1] },
-      { number: 2, title: 'Segunda', image: 'images/seasons/s02.webp', episodes: [10, 2] },
-      { number: 7, title: 'Sin episodios' },
-      { number: 1, episodes: [1] },
-    ],
-    { title: 'Mi Serie' },
-  );
+  const data = makeContent([
+    {
+      id: 'mi-serie',
+      title: 'Mi Serie',
+      seasons: [
+        { number: 10, episodes: [1] },
+        { number: 2, title: 'Segunda', image: 'images/seasons/s02.webp', episodes: [10, 2] },
+        { number: 7, title: 'Sin episodios' },
+        { number: 1, episodes: [1] },
+      ],
+    },
+    { id: 'otra', title: 'Otra', seasons: [{ number: 1, episodes: [1] }] },
+    { id: 'vacia', title: 'Vacía' },
+  ]);
+
+  const seasons = (service: SeriesService) => service.getSeries('mi-serie')?.seasons ?? [];
 
   function setup(content: SeriesData | (() => Promise<unknown>) = data) {
     const backend = new FakeAuthBackend();
@@ -88,15 +146,15 @@ describe('SeriesService', () => {
     it('starts empty and loads on demand', async () => {
       const { service, source } = setup();
       expect(service.status()).toBe('idle');
-      expect(service.seasons()).toEqual([]);
-      expect(service.seriesTitle()).toBe('');
+      expect(service.seriesList()).toEqual([]);
+      expect(service.siteTitle()).toBe('');
       expect(source.load).not.toHaveBeenCalled();
 
       const loading = service.load();
       expect(service.status()).toBe('loading');
       expect(await loading).toBe(true);
       expect(service.status()).toBe('ready');
-      expect(service.seriesTitle()).toBe('Mi Serie');
+      expect(service.siteTitle()).toBe('Mi Serie');
     });
 
     it('loads only once, also with concurrent calls', async () => {
@@ -119,7 +177,7 @@ describe('SeriesService', () => {
       expect(await service.load()).toBe(false);
       expect(service.status()).toBe('error');
       expect(service.error()).toBe(message);
-      expect(service.seasons()).toEqual([]);
+      expect(service.seriesList()).toEqual([]);
     });
 
     it('reports invalid content', async () => {
@@ -138,7 +196,7 @@ describe('SeriesService', () => {
       expect(await service.load()).toBe(false);
       expect(await service.load()).toBe(true);
       expect(service.error()).toBe('');
-      expect(service.seasons()).toHaveLength(3);
+      expect(seasons(service)).toHaveLength(3);
     });
   });
 
@@ -147,9 +205,8 @@ describe('SeriesService', () => {
       const service = await loaded();
       service.clear();
       expect(service.status()).toBe('idle');
-      expect(service.seasons()).toEqual([]);
-      expect(service.latestEpisode()).toBeUndefined();
-      expect(service.seriesTitle()).toBe('');
+      expect(service.seriesList()).toEqual([]);
+      expect(service.siteTitle()).toBe('');
     });
 
     it('forgets the content when the user signs out', async () => {
@@ -158,14 +215,14 @@ describe('SeriesService', () => {
       await service.load();
       await TestBed.inject(AuthService).logout();
       expect(service.status()).toBe('idle');
-      expect(service.seasons()).toEqual([]);
+      expect(service.seriesList()).toEqual([]);
     });
 
     it('forgets the content when the session is lost', async () => {
       const { service, backend } = setup();
       await service.load();
       backend.emit(null);
-      expect(service.seasons()).toEqual([]);
+      expect(service.seriesList()).toEqual([]);
     });
 
     it('discards a load that finishes after clearing', async () => {
@@ -176,66 +233,91 @@ describe('SeriesService', () => {
       resolve(JSON.stringify(data));
       expect(await loading).toBe(false);
       expect(service.status()).toBe('idle');
-      expect(service.seasons()).toEqual([]);
+      expect(service.seriesList()).toEqual([]);
     });
+  });
+
+  it('lists only series with episodes, in content order', async () => {
+    const service = await loaded();
+    expect(service.seriesList().map((s) => s.id)).toEqual(['mi-serie', 'otra']);
+    expect(service.getSeries('vacia')).toBeUndefined();
   });
 
   it('sorts seasons and episodes numerically', async () => {
     const service = await loaded();
-    expect(service.seasons().map((s) => s.number)).toEqual([1, 2, 10]);
-    expect(service.getSeason(2)?.episodes.map((e) => e.episodeNumber)).toEqual([2, 10]);
+    expect(seasons(service).map((s) => s.number)).toEqual([1, 2, 10]);
+    expect(service.getSeason('mi-serie', 2)?.episodes.map((e) => e.episodeNumber)).toEqual([2, 10]);
   });
 
   it('resolves season names and only shows seasons with episodes', async () => {
     const service = await loaded();
-    expect(service.seasons().map((s) => [s.number, s.title, s.image])).toEqual([
+    expect(seasons(service).map((s) => [s.number, s.title, s.image])).toEqual([
       [1, 'Temporada 1', ''],
       [2, 'Segunda', 'images/seasons/s02.webp'],
       [10, 'Temporada 10', ''],
     ]);
   });
 
-  it('takes the series title from series.title', async () => {
+  it('names episodes after their own series', async () => {
     const service = await loaded();
-    expect(service.seriesTitle()).toBe('Mi Serie');
-    expect(service.findEpisode(2, 10)?.name).toBe('Mi Serie - S02E10');
+    expect(service.findEpisode('mi-serie', 2, 10)?.name).toBe('Mi Serie - S02E10');
+    expect(service.findEpisode('otra', 1, 1)?.name).toBe('Otra - S01E01');
+  });
+
+  it('uses the root title for the site, or the first series title', async () => {
+    expect((await loaded()).siteTitle()).toBe('Mi Serie');
+    TestBed.resetTestingModule();
+    expect((await loaded({ ...data, title: 'Mi Sitio' })).siteTitle()).toBe('Mi Sitio');
   });
 
   it('finds an episode', async () => {
     const service = await loaded();
-    expect(service.findEpisode(2, 10)?.code).toBe('S02E10');
-    expect(service.findEpisode(2, 3)).toBeUndefined();
-    expect(service.findEpisode(5, 1)).toBeUndefined();
+    expect(service.findEpisode('mi-serie', 2, 10)?.code).toBe('S02E10');
+    expect(service.findEpisode('mi-serie', 2, 3)).toBeUndefined();
+    expect(service.findEpisode('mi-serie', 5, 1)).toBeUndefined();
+    expect(service.findEpisode('otra', 2, 10)).toBeUndefined();
+    expect(service.findEpisode('nada', 1, 1)).toBeUndefined();
   });
 
-  it('exposes the latest episode', async () => {
-    expect((await loaded()).latestEpisode()?.code).toBe('S10E01');
+  it('exposes the first and latest episode of each series', async () => {
+    const series = (await loaded()).getSeries('mi-serie');
+    expect(series?.firstEpisode.code).toBe('S01E01');
+    expect(series?.latestEpisode.code).toBe('S10E01');
   });
 
   it('finds seasons and episodes from route params', async () => {
     const service = await loaded();
-    expect(service.seasonFromParam('10')?.number).toBe(10);
-    expect(service.seasonFromParam('02')?.number).toBe(2);
-    expect(service.episodeFromParams('2', '10')?.code).toBe('S02E10');
+    expect(service.seasonFromParams('mi-serie', '10')?.number).toBe(10);
+    expect(service.seasonFromParams('mi-serie', '02')?.number).toBe(2);
+    expect(service.episodeFromParams('mi-serie', '2', '10')?.code).toBe('S02E10');
   });
 
   it.each([undefined, null, '', 'abc', '2.5', '-2', ' 2', '99', '7'])(
     'finds no season for %j',
     async (value) => {
       const service = await loaded();
-      expect(service.seasonFromParam(value)).toBeUndefined();
-      expect(service.episodeFromParams(value, '1')).toBeUndefined();
+      expect(service.seasonFromParams('mi-serie', value)).toBeUndefined();
+      expect(service.episodeFromParams('mi-serie', value, '1')).toBeUndefined();
+    },
+  );
+
+  it.each([undefined, null, '', 'nada', 'vacia', 'MI-SERIE'])(
+    'finds no series for %j',
+    async (value) => {
+      const service = await loaded();
+      expect(service.getSeries(value)).toBeUndefined();
+      expect(service.seasonFromParams(value, '1')).toBeUndefined();
     },
   );
 
   it.each([undefined, 'x', '3'])('finds no episode for %j', async (value) => {
-    expect((await loaded()).episodeFromParams('2', value)).toBeUndefined();
+    expect((await loaded()).episodeFromParams('mi-serie', '2', value)).toBeUndefined();
   });
 
-  it('handles content without seasons', async () => {
-    const service = await loaded(makeSeriesData([]));
-    expect(service.seasons()).toEqual([]);
-    expect(service.latestEpisode()).toBeUndefined();
-    expect(service.seasonFromParam('1')).toBeUndefined();
+  it('handles content without episodes', async () => {
+    const service = await loaded(makeSeriesData([], { title: 'Mi Serie' }));
+    expect(service.seriesList()).toEqual([]);
+    expect(service.siteTitle()).toBe('Mi Serie');
+    expect(service.getSeries('serie')).toBeUndefined();
   });
 });

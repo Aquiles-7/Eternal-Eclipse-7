@@ -57,7 +57,7 @@ describe('App', () => {
     await series.load();
     await TestBed.inject(AuthService).logout();
     expect(navigate).toHaveBeenCalledWith('/login');
-    expect(series.seasons()).toEqual([]);
+    expect(series.seriesList()).toEqual([]);
   });
 
   it('goes to the login page when the session is lost', () => {
